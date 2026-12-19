@@ -1,5 +1,6 @@
 # CH-13: BharatDrive — Adaptive Path Planning & Collision Avoidance for Autonomous Vehicles on Unstructured Roads
 
+> **Live Demo:** [https://mattaparthiroshi-cyber.github.io/bharathdrive-ch13/](https://mattaparthiroshi-cyber.github.io/bharathdrive-ch13/)  
 > **SHORE Hackathon 2026** | Interactive Autonomous Driving Simulation & Multi-Sensor Perception HUD  
 > **Repository:** [https://github.com/mattaparthiroshi-cyber/bharathdrive-ch13](https://github.com/mattaparthiroshi-cyber/bharathdrive-ch13)
 
@@ -117,11 +118,11 @@ Both scenes feature zero painted lane markings, cracked asphalt edges, dusty dir
 ### Five Required Indian Traffic Scenarios
 All 5 scenarios run in **both** scenes (10 unique scene × scenario combinations):
 
-1. **Jaywalking Crowd** — Pedestrians step suddenly into the road from behind parked pushcarts/stalls, including hesitation behavior mid-crossing.
-2. **Stray Cattle Block** — Unpredictable stray cattle meander or pause directly inside the corridor, triggering wide uncertainty fans, cautious yielding, a polite visual horn nudge, and safe bypass/resume.
-3. **Weaving Auto-Rickshaw** — Erratic three-wheelers weave sinusoidally across the unstructured road with curving prediction fans and cooperative close-quarters maneuvering.
-4. **Pothole & Cart Chicane** — Dense pothole clusters paired with encroaching market pushcarts creating a narrow dynamic slalom that tests pothole aversion vs. speed moderation.
-5. **Unmarked T-Merge Rush** — Simultaneous unsignalized cross-traffic merging (cars, scooters, autos) competing with pedestrians and stray cattle inside the corridor.
+1. **Stray Cattle Crossing** — Two unpredictable stray cows slowly cross/linger inside the corridor, triggering wide uncertainty fans, cautious yielding, a polite visual horn nudge, and safe bypass/resume.
+2. **Weaving Auto-Rickshaw** — Erratic three-wheelers weave laterally between gaps ahead of the Ego car with curving prediction fans and cooperative close-quarters maneuvering.
+3. **Pothole Cluster** — Dense potholes across the center corridor force smooth S-curve navigation and speed moderation.
+4. **Jaywalking Pedestrian** — Pedestrians step suddenly from the roadside/behind pushcarts into the Ego car’s path, including hesitation behavior mid-crossing.
+5. **Informal Merging** — Scooters, cars, and autos enter from side roads without stopping or signaling.
 
 ---
 
@@ -150,22 +151,23 @@ Use this 2-minute checklist to evaluate every capability live:
    - Tune sliders live (**Max Cruise Speed**, **Safety Margin Buffer**, **Pothole Aversion**, **Driving Profile**, **Plan Lookahead**, **Polite Horn Nudge**).
 
 4. **Interactive Hazard Drop (`+ Spawn Hazard`)**
-   - On the bottom-right canvas toolbar, select **`+Ped`**, **`+Cow`**, or **`+Pothole`** and click anywhere on the asphalt ahead of the Ego car to inject live hazards mid-run.
-   - **Tip for judges:** Drop **2 cows** side-by-side right ahead of the car to trigger the pulsing red **`HOLDING: PATH BLOCKED`** HUD badge and confirm the car holds a safe emergency stop until the cows move aside!
-   - Switch back to **`Inspect`** to hover any actor for its live ID, speed, and clearance tooltip.
+   - On the bottom-right canvas toolbar, click **`+ Spawn Hazard`** for one-click spawning (**Stray Cow Ahead**, **Pothole Ahead**, **Pedestrian Cross**, or **2-Cow Block**), OR pick **`+Cow`**, **`+Pothole`**, or **`+Ped`** and click anywhere on the asphalt to inject live hazards mid-run.
+   - **Tip for judges:** Use **`2-Cow Block`** (or drop 2 cows side-by-side) to trigger the pulsing red **`HOLDING: PATH BLOCKED`** HUD badge and confirm the car holds a safe emergency stop until the cows move aside!
+   - Switch back to **`Inspect`** (or press `Esc`) to hover any actor for its live ID, speed, and clearance tooltip.
 
-5. **Benchmark Report Tab (Right Sidebar)**
-   - Review active-run **Safety / Comfort / Efficiency** sub-scores, overall letter grade, counters (collisions, near-misses, pothole hits, hard brakes), and live sparkline traces (**Speed**, **Min Clearance**, **Steering Angle**).
-   - Click **`Run All 5`** to execute all 5 scenarios headlessly on the current scene using the exact physics, perception, and planner engine — inspect the comparison matrix table, click any row to jump to that scenario, or download results via **Export JSON / CSV**.
+5. **Benchmark Report Tab & `◇ Architecture` Modal**
+   - Review the **6 live telemetry cards**: **Replanning Latency (ms)** (measured per frame with `performance.now()`), **Current Speed (km/h)**, **Steering Angle (°)**, **Path Smoothness (%)** (from steering jerk), **Collision Count**, and **Scenario Progress (%)**, plus live sparkline traces.
+   - Click **`▶ Run All 5 Scenarios Benchmark`** to execute all 5 scenarios headlessly and open the **Report Modal** showing `Status`, `Avg Latency (ms)`, `Smoothness (%)`, `Completion Time (s)`, and `Collisions`, with **`Copy Report Summary`**, **`Export CSV`**, and **`Export JSON`**.
+   - Click **`◇ Architecture`** in the top bar for a visual closed-loop pipeline diagram (`Sensors → Kalman Fusion → Prediction → Costmap & Replanner → Vehicle Control ↺ Feedback`).
 
 ### Sample Verified Headless Benchmark Snapshot (Default Parameters)
 | Scenario | Market Road | Informal T-Junction |
 |---|---|---|
-| 1. Jaywalking Crowd | PASS — **79** (`0` col) | PASS — **85** (`0` col) |
-| 2. Stray Cattle Block | PASS — **78** (`0` col) | PASS — **88** (`0` col) |
-| 3. Weaving Auto-Rickshaw | WARN — **63** (`0` col) | PASS — **90** (`0` col) |
-| 4. Pothole & Cart Chicane | PASS — **73** (`0` col) | PASS — **79** (`0` col) |
-| 5. Unmarked T-Merge Rush | PASS — **79** (`0` col) | PASS — **91** (`0` col) |
+| 1. Stray Cattle Crossing | **PASS** • `3.75 ms` • `88%` • `16.8s` • `0` col | **PASS** • `1.53 ms` • `83%` • `14.5s` • `0` col |
+| 2. Weaving Auto-Rickshaw | **PASS** • `2.17 ms` • `85%` • `15.8s` • `0` col | **PASS** • `0.91 ms` • `86%` • `14.2s` • `0` col |
+| 3. Pothole Cluster | **PASS** • `1.73 ms` • `84%` • `18.8s` • `0` col | **PASS** • `1.07 ms` • `76%` • `16.3s` • `0` col |
+| 4. Jaywalking Pedestrian | **PASS** • `1.66 ms` • `87%` • `23.7s` • `0` col | **PASS** • `0.86 ms` • `84%` • `14.6s` • `0` col |
+| 5. Informal Merging | **PASS** • `2.38 ms` • `83%` • `16.9s` • `0` col | **PASS** • `0.86 ms` • `86%` • `14.3s` • `0` col |
 
 ---
 

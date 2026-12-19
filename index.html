@@ -172,6 +172,10 @@
           <button data-speed="1" onclick="app.setSpeed(1)" class="speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition">1x</button>
           <button data-speed="2" onclick="app.setSpeed(2)" class="speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition">2x</button>
         </div>
+        <button id="btnArchitecture" onclick="app.openModal('architectureModal')" title="View closed-loop architecture diagram"
+          class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 transition flex items-center gap-1 ml-0.5">
+          <span>◇</span><span>Architecture</span>
+        </button>
       </div>
     </div>
 
@@ -262,13 +266,36 @@
         </div>
       </div>
 
-      <!-- Bottom-Right Interactive Test Drop Toolbar -->
-      <div class="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-[#09111e]/88 backdrop-blur-md border border-slate-700/70 rounded-lg p-1 z-10">
-        <span class="text-[9.5px] font-mono text-slate-500 px-1.5 hidden sm:inline">TOOL:</span>
-        <button data-tool="inspect" onclick="app.setTool('inspect')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Hover/click to inspect actors">Inspect</button>
-        <button data-tool="pedestrian" onclick="app.setTool('pedestrian')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop jaywalking pedestrian">+Ped</button>
-        <button data-tool="cow" onclick="app.setTool('cow')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop stray cattle">+Cow</button>
-        <button data-tool="pothole" onclick="app.setTool('pothole')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop pothole">+Pothole</button>
+      <!-- Bottom-Right Interactive "+ Spawn Hazard" Stress-Test Toolbar -->
+      <div class="absolute bottom-2.5 right-2.5 z-10 flex flex-col items-end gap-1.5">
+        <div id="spawnHintPill" class="hidden bg-amber-500/20 border border-amber-400/60 text-amber-200 rounded-md px-2 py-0.5 text-[9.5px] font-mono backdrop-blur-md pointer-events-none">
+          Click anywhere on road to drop <span id="spawnHintType" class="font-bold">Cow</span> (Esc to cancel)
+        </div>
+        <div class="relative flex items-center gap-1 bg-[#09111e]/92 backdrop-blur-md border border-slate-700/80 rounded-lg p-1 shadow-xl">
+          <button data-tool="inspect" onclick="app.setTool('inspect')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Hover/click to inspect actors">Inspect</button>
+          <button data-tool="cow" onclick="app.setTool('cow')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop stray cow">+Cow</button>
+          <button data-tool="pothole" onclick="app.setTool('pothole')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop pothole">+Pothole</button>
+          <button data-tool="pedestrian" onclick="app.setTool('pedestrian')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop jaywalking pedestrian">+Ped</button>
+          <button id="btnSpawnHazard" onclick="app.toggleSpawnMenu()" class="px-2.5 py-1 rounded text-[10px] font-mono font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1 ml-0.5" title="Spawn live dynamic hazards during demo">
+            <span>+ Spawn Hazard</span>
+          </button>
+          <!-- Popover Menu for "+ Spawn Hazard" -->
+          <div id="spawnHazardMenu" class="hidden absolute bottom-10 right-0 w-44 bg-[#0a1322]/96 border border-amber-500/50 rounded-xl p-1.5 shadow-2xl backdrop-blur-md space-y-1">
+            <div class="text-[9px] font-mono uppercase tracking-wider text-amber-300/85 px-2 pt-0.5">Drop Live on Road</div>
+            <button onclick="app.quickSpawnAhead('cow')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800/90 text-[10.5px] font-mono text-slate-200 flex items-center justify-between transition">
+              <span>🐄 Stray Cow Ahead</span><span class="text-[9px] text-amber-300">Now</span>
+            </button>
+            <button onclick="app.quickSpawnAhead('pothole')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800/90 text-[10.5px] font-mono text-slate-200 flex items-center justify-between transition">
+              <span>🕳 Pothole Ahead</span><span class="text-[9px] text-amber-300">Now</span>
+            </button>
+            <button onclick="app.quickSpawnAhead('pedestrian')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800/90 text-[10.5px] font-mono text-slate-200 flex items-center justify-between transition">
+              <span>🚶 Pedestrian Cross</span><span class="text-[9px] text-amber-300">Now</span>
+            </button>
+            <button onclick="app.quickSpawnAhead('roadblock')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-rose-950/70 border border-rose-500/35 text-[10.5px] font-mono text-rose-200 flex items-center justify-between transition">
+              <span>🛑 2-Cow Block</span><span class="text-[9px] text-rose-300">Test</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Hover Actor Inspector Tooltip -->
@@ -547,6 +574,44 @@
             </div>
           </div>
 
+          <!-- 6 Required Live Telemetry Cards -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[9.5px] font-mono text-slate-400">Replanning Latency</div>
+              <div class="text-base font-bold font-mono text-cyan-300 tabular mt-0.5"><span id="bmLatency">--</span> <span class="text-[10px] font-normal text-slate-500">ms</span></div>
+              <div class="text-[9px] font-mono text-slate-500 mt-0.5">Avg: <span id="bmLatencyAvg" class="tabular text-slate-400">--</span> ms</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[9.5px] font-mono text-slate-400">Current Speed</div>
+              <div class="text-base font-bold font-mono text-white tabular mt-0.5"><span id="bmCurSpeed">0.0</span> <span class="text-[10px] font-normal text-slate-500">km/h</span></div>
+              <div class="text-[9px] font-mono text-slate-500 mt-0.5">Max: <span id="bmMaxSpdCard" class="tabular text-slate-400">0</span> km/h</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[9.5px] font-mono text-slate-400">Steering Angle</div>
+              <div id="bmSteerDeg" class="text-base font-bold font-mono text-violet-300 tabular mt-0.5">0.0°</div>
+              <div class="text-[9px] font-mono text-slate-500 mt-0.5">Live front wheels</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[9.5px] font-mono text-slate-400">Path Smoothness</div>
+              <div class="text-base font-bold font-mono text-emerald-300 tabular mt-0.5"><span id="bmSmoothness">100</span><span class="text-[10px] font-normal text-slate-500">%</span></div>
+              <div class="text-[9px] font-mono text-slate-500 mt-0.5">From steering jerk</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[9.5px] font-mono text-slate-400">Collision Count</div>
+              <div id="bmCollisionsCard" class="text-base font-bold font-mono text-emerald-300 tabular mt-0.5">0</div>
+              <div class="text-[9px] font-mono text-slate-500 mt-0.5">Target: <span class="text-emerald-400">0</span></div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="flex items-center justify-between text-[9.5px] font-mono text-slate-400">
+                <span>Progress</span><span id="bmProgressPct" class="text-emerald-300 font-bold tabular">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-2">
+                <div id="bmProgressBar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150" style="width:0%"></div>
+              </div>
+              <div class="text-[9px] font-mono text-slate-500 mt-1">Elapsed: <span id="bmElapsedCard" class="tabular text-slate-300">0.0s</span></div>
+            </div>
+          </div>
+
           <!-- Sub-Scores -->
           <div class="grid grid-cols-3 gap-1.5 text-center font-mono">
             <div class="bg-hud-card border border-hud-border rounded-lg p-2">
@@ -600,14 +665,14 @@
 
           <!-- Full 5-Scenario Headless Benchmark Suite -->
           <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
-            <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex flex-col gap-2 mb-2">
               <div>
-                <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">5-Scenario Benchmark</h2>
-                <p class="text-[9.5px] text-slate-500">Runs real physics &amp; planner headless</p>
+                <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">5-Scenario Verification Suite</h2>
+                <p class="text-[9.5px] text-slate-500">Executes real physics, prediction &amp; replanner headless</p>
               </div>
-              <button id="btnRunSuite" onclick="app.runBenchmarkSuite()"
-                class="px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shrink-0">
-                ▶ Run All 5
+              <button id="btnRunSuite" onclick="app.runBenchmarkSuite(true)"
+                class="w-full py-2 rounded-lg text-[11px] font-mono font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition glow-cyan">
+                ▶ Run All 5 Scenarios Benchmark
               </button>
             </div>
             <div id="suiteSummary" class="hidden mb-2 text-[10px] font-mono bg-[#08101c] border border-emerald-500/30 rounded-lg px-2 py-1.5 text-emerald-300"></div>
@@ -617,22 +682,22 @@
                   <tr class="text-slate-500 border-b border-slate-800">
                     <th class="text-left py-1 pr-1">Scenario</th>
                     <th class="text-center py-1 px-1">Res</th>
-                    <th class="text-right py-1 px-1">Scr</th>
+                    <th class="text-right py-1 px-1">Lat</th>
+                    <th class="text-right py-1 px-1">Smth</th>
                     <th class="text-right py-1 px-1">Col</th>
-                    <th class="text-right py-1 px-1">Pot</th>
                     <th class="text-right py-1 pl-1">Time</th>
                   </tr>
                 </thead>
                 <tbody id="suiteTableBody">
                   <tr>
-                    <td colspan="6" class="text-center py-3 text-slate-500">Click "Run All 5" to evaluate current scene</td>
+                    <td colspan="6" class="text-center py-3 text-slate-500">Click above to run all 5 scenarios</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <div class="flex items-center gap-1.5 mt-2">
-              <button onclick="app.exportReport('json')" class="flex-1 py-1 rounded-md text-[10px] font-mono bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Export JSON</button>
-              <button onclick="app.exportReport('csv')" class="flex-1 py-1 rounded-md text-[10px] font-mono bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Export CSV</button>
+            <div class="grid grid-cols-2 gap-1.5 mt-2">
+              <button id="btnCopySide" onclick="app.copyReportSummary('btnCopySide')" class="py-1.5 rounded-md text-[10px] font-mono bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 transition">Copy Summary</button>
+              <button onclick="app.exportReport('csv')" class="py-1.5 rounded-md text-[10px] font-mono bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Export CSV</button>
             </div>
           </div>
 
@@ -644,6 +709,145 @@
 
       </div>
     </aside>
+  </div>
+
+  <!-- =======================================================================
+       MODALS: 1) 5-SCENARIO BENCHMARK REPORT   2) CLOSED-LOOP ARCHITECTURE
+       ======================================================================= -->
+  <!-- Benchmark Report Modal -->
+  <div id="benchmarkModal" onclick="if(event.target===this) app.closeModal('benchmarkModal')"
+    class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl bg-[#0b1322] border border-cyan-500/40 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#080f1c]">
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span class="text-cyan-400 font-mono">CH-13</span> 5-Scenario Benchmark Report
+          </h2>
+          <p id="modalBenchSubtitle" class="text-[11px] font-mono text-slate-400 mt-0.5">Scene: Crowded Market Road • Headless Closed-Loop Verification</p>
+        </div>
+        <button onclick="app.closeModal('benchmarkModal')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-sm">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="modalBenchStats" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono"></div>
+        <div class="overflow-x-auto rounded-xl border border-slate-800">
+          <table class="w-full text-[11px] font-mono border-collapse">
+            <thead class="bg-[#080f1c] text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="text-left py-2.5 px-3">Scenario</th>
+                <th class="text-center py-2.5 px-2">Status</th>
+                <th class="text-right py-2.5 px-2">Avg Latency (ms)</th>
+                <th class="text-right py-2.5 px-2">Smoothness (%)</th>
+                <th class="text-right py-2.5 px-2">Completion Time (s)</th>
+                <th class="text-right py-2.5 px-3">Collisions</th>
+              </tr>
+            </thead>
+            <tbody id="modalBenchBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button id="btnCopyModal" onclick="app.copyReportSummary('btnCopyModal')"
+            class="px-3.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-200 transition">
+            Copy Report Summary
+          </button>
+          <button onclick="app.exportReport('csv')"
+            class="px-3.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
+            Export CSV
+          </button>
+          <button onclick="app.exportReport('json')"
+            class="px-3.5 py-1.5 rounded-lg text-[11px] font-mono bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+            Export JSON
+          </button>
+          <button onclick="app.closeModal('benchmarkModal')"
+            class="px-3.5 py-1.5 rounded-lg text-[11px] font-mono bg-slate-800/70 hover:bg-slate-700 border border-slate-700 text-slate-300 transition">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Closed-Loop Architecture Mini-Modal -->
+  <div id="architectureModal" onclick="if(event.target===this) app.closeModal('architectureModal')"
+    class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl bg-[#0b1322] border border-cyan-500/40 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#080f1c]">
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span class="text-cyan-400 font-mono">◇</span> BharatDrive Closed-Loop Autonomous Architecture
+          </h2>
+          <p class="text-[11px] font-mono text-slate-400 mt-0.5">Real-time unstructured road perception, prediction, replanning &amp; control</p>
+        </div>
+        <button onclick="app.closeModal('architectureModal')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-sm">✕</button>
+      </div>
+      <div class="p-6">
+        <!-- Main Pipeline Row -->
+        <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2">
+          <!-- Block 1: Multi-Sensor Suite -->
+          <div class="flex-1 rounded-xl border border-blue-500/50 bg-blue-500/10 p-3 text-center">
+            <div class="text-[9.5px] font-mono uppercase tracking-wider text-blue-300 mb-1.5">1. Perception Sensors</div>
+            <div class="space-y-1 text-[10px] font-mono">
+              <div class="rounded bg-[#091220] border border-blue-400/35 px-2 py-1 text-blue-200">Camera (YOLOv8)</div>
+              <div class="rounded bg-[#091220] border border-emerald-400/35 px-2 py-1 text-emerald-200">LiDAR (360° · 56 Rays)</div>
+              <div class="rounded bg-[#091220] border border-yellow-400/35 px-2 py-1 text-yellow-200">Doppler Radar (m/s)</div>
+            </div>
+          </div>
+          <div class="text-cyan-400 font-mono text-lg text-center shrink-0">→</div>
+
+          <!-- Block 2: Sensor Fusion -->
+          <div class="flex-1 rounded-xl border border-cyan-500/50 bg-cyan-500/10 p-3 text-center flex flex-col justify-center">
+            <div class="text-[9.5px] font-mono uppercase tracking-wider text-cyan-300 mb-1">2. Sensor Fusion</div>
+            <div class="text-xs font-bold text-white">Kalman Filter</div>
+            <div class="text-[9.5px] font-mono text-slate-300 mt-1">Predict / Update<br/>(x, y, vx, vy, cov P)<br/>FUSED vs 1-SNS</div>
+          </div>
+          <div class="text-cyan-400 font-mono text-lg text-center shrink-0">→</div>
+
+          <!-- Block 3: Prediction -->
+          <div class="flex-1 rounded-xl border border-orange-500/50 bg-orange-500/10 p-3 text-center flex flex-col justify-center">
+            <div class="text-[9.5px] font-mono uppercase tracking-wider text-orange-300 mb-1">3. Prediction</div>
+            <div class="text-xs font-bold text-white">Irregular Trajectory</div>
+            <div class="text-[9.5px] font-mono text-slate-300 mt-1">2–4s Uncertainty Fans<br/>Cow/Ped wide • Auto weave</div>
+          </div>
+          <div class="text-cyan-400 font-mono text-lg text-center shrink-0">→</div>
+
+          <!-- Block 4: Dynamic Costmap & Replanner -->
+          <div class="flex-1 rounded-xl border border-emerald-500/50 bg-emerald-500/10 p-3 text-center flex flex-col justify-center">
+            <div class="text-[9.5px] font-mono uppercase tracking-wider text-emerald-300 mb-1">4. Planning</div>
+            <div class="text-xs font-bold text-white">Costmap &amp; Replanner</div>
+            <div class="text-[9.5px] font-mono text-slate-300 mt-1">Goal Pull + Repulsion<br/>17 Lattice Rollouts<br/>AEB: PATH BLOCKED</div>
+          </div>
+          <div class="text-cyan-400 font-mono text-lg text-center shrink-0">→</div>
+
+          <!-- Block 5: Vehicle Control -->
+          <div class="flex-1 rounded-xl border border-violet-500/50 bg-violet-500/10 p-3 text-center flex flex-col justify-center">
+            <div class="text-[9.5px] font-mono uppercase tracking-wider text-violet-300 mb-1">5. Vehicle Control</div>
+            <div class="text-xs font-bold text-white">Actuation Loop</div>
+            <div class="text-[9.5px] font-mono text-slate-300 mt-1">Bicycle-Model Physics<br/>Steer δ, Accel, Brake<br/>Rotating Front Wheels</div>
+          </div>
+        </div>
+
+        <!-- Closed-Loop Feedback Arrow SVG -->
+        <div class="mt-3 px-4">
+          <svg viewBox="0 0 800 54" class="w-full h-12 overflow-visible">
+            <defs>
+              <marker id="fbArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="#22d3ee"/>
+              </marker>
+            </defs>
+            <path d="M 730 4 L 730 32 Q 730 42 715 42 L 85 42 Q 70 42 70 32 L 70 8"
+              fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#fbArrow)"/>
+            <rect x="275" y="29" width="250" height="24" rx="12" fill="#081322" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1"/>
+            <text x="400" y="45" text-anchor="middle" fill="#67e8f9" font-size="11" font-family="JetBrains Mono, monospace" font-weight="bold">
+              ↺ CLOSED-LOOP STATE FEEDBACK
+            </text>
+          </svg>
+        </div>
+        <div class="mt-2 grid grid-cols-3 gap-2 text-[10px] font-mono text-slate-400 text-center">
+          <div class="rounded-lg bg-[#080f1c] border border-slate-800 py-1.5 px-2">40 Hz Physics Tick (<span class="text-cyan-300">25ms</span> dt)</div>
+          <div class="rounded-lg bg-[#080f1c] border border-slate-800 py-1.5 px-2">Zero Build Step • <span class="text-emerald-300">Local JS</span></div>
+          <div class="rounded-lg bg-[#080f1c] border border-slate-800 py-1.5 px-2">Unstructured <span class="text-amber-300">Indian Mixed Traffic</span></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- =======================================================================
@@ -705,11 +909,11 @@
   };
 
   const SCENARIOS = [
-    { id: 'jaywalking',   num: 1, name: 'Jaywalking Crowd',       short: '1. Jaywalking' },
-    { id: 'cattle',       num: 2, name: 'Stray Cattle Block',     short: '2. Stray Cattle' },
-    { id: 'autorickshaw', num: 3, name: 'Weaving Auto-Rickshaw',  short: '3. Weaving Auto' },
-    { id: 'chicane',      num: 4, name: 'Pothole & Cart Chicane', short: '4. Pothole Chicane' },
-    { id: 'tmerge',       num: 5, name: 'Unmarked T-Merge Rush',  short: '5. Unmarked Merge' }
+    { id: 'cattle',       num: 1, name: 'Stray Cattle Crossing',  short: '1. Stray Cattle' },
+    { id: 'autorickshaw', num: 2, name: 'Weaving Auto-Rickshaw',  short: '2. Weaving Auto' },
+    { id: 'chicane',      num: 3, name: 'Pothole Cluster',        short: '3. Pothole Cluster' },
+    { id: 'jaywalking',   num: 4, name: 'Jaywalking Pedestrian',  short: '4. Jaywalking' },
+    { id: 'tmerge',       num: 5, name: 'Informal Merging',       short: '5. Informal Merging' }
   ];
 
   // Utility helpers
@@ -1016,10 +1220,10 @@
         actors.push(makePedestrian(625, 405, { crossDir: -1, triggerX: 390, speed: 1.3, targetY: 235, shirt: '#fb923c' }));
         actors.push(makeVehicle(1080, 376, { kind: 'scooter', vx: -3.5, color: '#f97316' }));
       } else if (scenarioId === 'autorickshaw') {
-        // Weaving auto-rickshaws cutting laterally through the unstructured road
-        actors.push(makeAuto(920, 362, { vx: -3.4, weaveAmp: 38, weaveFreq: 1.2, weavePhase: 0.2 }));
-        actors.push(makeAuto(365, 312, { vx: 2.2, weaveAmp: 30, weaveFreq: 0.95, weavePhase: 1.5 }));
-        actors.push(makeAuto(1160, 376, { vx: -3.8, weaveAmp: 34, weaveFreq: 1.05, weavePhase: 2.8 }));
+        // Weaving auto-rickshaws swerving laterally between gaps in front of Ego
+        actors.push(makeAuto(880, 366, { vx: -3.4, weaveAmp: 36, weaveFreq: 1.15, weavePhase: 0.2 }));
+        actors.push(makeAuto(365, 362, { vx: 2.3, weaveAmp: 24, weaveFreq: 0.9, weavePhase: 1.4 }));
+        actors.push(makeAuto(1150, 376, { vx: -3.6, weaveAmp: 32, weaveFreq: 1.05, weavePhase: 2.6 }));
         actors.push(makePedestrian(640, 250, { crossDir: 1, triggerX: 430, speed: 1.35, targetY: 425, shirt: '#22c55e' }));
       } else if (scenarioId === 'chicane') {
         // Dense pothole clusters + encroaching market carts creating a narrow slalom
@@ -1297,11 +1501,11 @@
           let curVx = a.baseVx;
           // Basic cooperative dodge so NPCs don't ghost straight through a stopped/passing Ego car
           const dEgo = dist(a.x, a.y, ego.x, ego.y);
-          if (dEgo < 130 && Math.abs(desiredY - ego.y) < 54 && Math.abs(a.x - ego.x) < 118) {
+          if (dEgo < 140 && Math.abs(desiredY - ego.y) < 70 && Math.abs(a.x - ego.x) < 126) {
             const escapeDir = (a.y >= ego.y) ? 1 : -1;
-            desiredY = clamp(ego.y + escapeDir * 64, top, bot);
+            desiredY = clamp(ego.y + escapeDir * 72, top, bot);
             const approaching = (curVx < 0 && a.x > ego.x - 8) || (curVx > 0 && a.x < ego.x + 8);
-            if (approaching && dEgo < 76 && Math.abs(a.y - ego.y) < 42) curVx *= 0.16;
+            if (approaching && dEgo < 82 && Math.abs(a.y - ego.y) < 46) curVx *= 0.14;
           }
           a.vy = (desiredY - a.y) * 2.8;
           a.vx = curVx;
@@ -2059,6 +2263,13 @@
       hardBrakes: 0,
       jerkSqSum: 0,
       jerkSamples: 0,
+      prevSteer: 0,
+      prevSteerRate: 0,
+      steerJerkSqSum: 0,
+      steerSamples: 0,
+      lastLatencyMs: 0,
+      latencySum: 0,
+      latencySamples: 0,
       hitCooldown: {},
       nearMissSet: new Set(),
       potholeHitSet: new Set(),
@@ -2083,6 +2294,16 @@
     const jerk = (ego.accel - ego.prevAccel) / Math.max(dt, 0.001);
     tel.jerkSqSum += jerk * jerk;
     tel.jerkSamples++;
+
+    // Steering jerk for Path Smoothness Score (0-100%)
+    const steerRate = (ego.steerAngle - tel.prevSteer) / Math.max(dt, 0.001);
+    const steerJerk = (steerRate - tel.prevSteerRate) / Math.max(dt, 0.001);
+    if (tel.steerSamples > 1) {
+      tel.steerJerkSqSum += steerJerk * steerJerk;
+    }
+    tel.prevSteer = ego.steerAngle;
+    tel.prevSteerRate = steerRate;
+    tel.steerSamples++;
 
     // Hard brake events
     if (ego.accel < -4.2) {
@@ -2150,7 +2371,11 @@
 
     const overall = Math.round(clamp(safety * 0.5 + comfort * 0.28 + efficiency * 0.22, 0, 100));
     const grade = overall >= 90 ? 'A+' : overall >= 82 ? 'A' : overall >= 72 ? 'B' : overall >= 60 ? 'C' : 'D';
-    return { safety, comfort, efficiency, overall, grade, avgSpd };
+    // Path Smoothness Score (0-100%) derived directly from RMS steering jerk
+    const rmsSteerJerk = tel.steerSamples > 2 ? Math.sqrt(tel.steerJerkSqSum / (tel.steerSamples - 2)) : 0;
+    const smoothnessPct = Math.round(clamp(100 - rmsSteerJerk * 0.55 - tel.potholeHits * 2.5, 45, 99));
+    const avgLatencyMs = tel.latencySamples ? (tel.latencySum / tel.latencySamples) : 0;
+    return { safety, comfort, efficiency, overall, grade, avgSpd, smoothnessPct, avgLatencyMs };
   }
 
   // Runs any scenario completely headless using the EXACT live engine!
@@ -2163,7 +2388,12 @@
 
     while (t < MAX_SIM_TIME) {
       updateActors(actors, ego, road, t, FIXED_DT);
+      const t0 = performance.now();
       const plan = computePlan(ego, actors, road, params, t);
+      const dtMs = performance.now() - t0;
+      tel.lastLatencyMs = dtMs;
+      tel.latencySum += dtMs;
+      tel.latencySamples++;
       if (plan.triggerHorn) { ego.hornWave = 1.0; ego.hornCooldown = 2.6; }
       stepEgoBicycleModel(ego, plan.targetSpeedMs, plan.targetSteer, FIXED_DT);
       updateTelemetry(tel, ego, plan, actors, FIXED_DT);
@@ -2182,6 +2412,8 @@
       status, outcome: tel.outcome,
       score: scores.overall, grade: scores.grade,
       safety: scores.safety, comfort: scores.comfort, efficiency: scores.efficiency,
+      smoothnessPct: scores.smoothnessPct,
+      avgLatencyMs: Number(scores.avgLatencyMs.toFixed(2)),
       collisions: tel.collisions, nearMisses: tel.nearMisses,
       potholeHits: tel.potholeHits, hardBrakes: tel.hardBrakes,
       minClearM: Number((tel.minClearM > 50 ? 0 : tel.minClearM).toFixed(2)),
@@ -3468,7 +3700,7 @@
      ========================================================================= */
   const app = {
     sceneId: 'market',
-    scenarioId: 'jaywalking',
+    scenarioId: 'cattle',
     weather: 'clear',
     activeTab: 'perception',
     tool: 'inspect',
@@ -3606,6 +3838,55 @@
         );
       });
       this.canvas.style.cursor = tool === 'inspect' ? 'crosshair' : 'copy';
+      const hint = document.getElementById('spawnHintPill');
+      if (hint) {
+        if (tool === 'inspect') {
+          hint.classList.add('hidden');
+        } else {
+          document.getElementById('spawnHintType').textContent =
+            tool === 'cow' ? 'Stray Cow' : tool === 'pothole' ? 'Pothole' : 'Pedestrian';
+          hint.classList.remove('hidden');
+        }
+      }
+      const menu = document.getElementById('spawnHazardMenu');
+      if (menu) menu.classList.add('hidden');
+    },
+
+    toggleSpawnMenu() {
+      const menu = document.getElementById('spawnHazardMenu');
+      if (menu) menu.classList.toggle('hidden');
+    },
+
+    quickSpawnAhead(type) {
+      const menu = document.getElementById('spawnHazardMenu');
+      if (menu) menu.classList.add('hidden');
+      if (!this.ego || !this.road) return;
+      const aheadX = clamp(this.ego.x + Math.cos(this.ego.heading) * 155, 140, this.road.goalX - 110);
+      const midY = clamp(this.ego.y + Math.sin(this.ego.heading) * 35, this.road.topY(aheadX) + 38, this.road.botY(aheadX) - 38);
+      if (type === 'cow') {
+        this.actors.push(makeCow(aheadX, midY, {
+          behavior: 'block_then_yield',
+          retreatY: midY < this.road.centerY ? this.road.topY(aheadX) + 26 : this.road.botY(aheadX) - 26,
+          maxWait: 2.6, angle: Math.PI
+        }));
+      } else if (type === 'pothole') {
+        this.actors.push(makePothole(aheadX, midY, 22, 16, 1.0, true, Math.floor(Math.random() * 999)));
+      } else if (type === 'pedestrian') {
+        const startY = this.road.botY(aheadX) - 12;
+        this.actors.push(makePedestrian(aheadX, startY, {
+          crossDir: -1, started: true, speed: 1.4,
+          targetY: this.road.topY(aheadX) - 8
+        }));
+      } else if (type === 'roadblock') {
+        // Drop two stray cows across Ego's corridor to stress-test HOLDING: PATH BLOCKED
+        const rx = clamp(this.ego.x + 110, 140, this.road.goalX - 120);
+        this.actors.push(makeCow(rx, this.road.centerY - 22, { behavior: 'block_then_yield', retreatY: this.road.topY(rx) + 24, maxWait: 3.2, angle: Math.PI, spots: true }));
+        this.actors.push(makeCow(rx, this.road.centerY + 24, { behavior: 'block_then_yield', retreatY: this.road.botY(rx) - 24, maxWait: 3.2, angle: Math.PI, fur: '#c8b8a2', spots: false }));
+      }
+      // Immediately recompute perception & plan so the HUD reacts instantaneously
+      this.perception = runPerception(this.ego, this.actors, this.props, this.road, this.weather, this.layers, this.fusionTracker, FIXED_DT);
+      this.plan = computePlan(this.ego, this.actors, this.road, this.params, this.simTime);
+      this.updateHUD();
     },
 
     switchTab(tab) {
@@ -3768,7 +4049,12 @@
 
       updateActors(this.actors, this.ego, this.road, this.simTime, dt);
       this.perception = runPerception(this.ego, this.actors, this.props, this.road, this.weather, this.layers, this.fusionTracker, dt);
+      const planT0 = performance.now();
       this.plan = computePlan(this.ego, this.actors, this.road, this.params, this.simTime);
+      const planMs = performance.now() - planT0;
+      this.tel.lastLatencyMs = planMs;
+      this.tel.latencySum += planMs;
+      this.tel.latencySamples++;
 
       if (this.plan.triggerHorn) {
         this.ego.hornWave = 1.0;
@@ -3970,7 +4256,7 @@
         document.getElementById('costGoalBar').style.width = `${clamp(b.costGoal / 20 * 100, 0, 100)}%`;
       }
 
-      // Tab 3: Benchmark Report
+      // Tab 3: Benchmark Report (6 Live Telemetry Cards + Sub-scores + Sparklines)
       if (this.activeTab === 'benchmark') {
         const sc = computeScores(tel);
         document.getElementById('bmOverallScore').textContent = sc.overall;
@@ -3980,6 +4266,20 @@
         document.getElementById('bmEffScore').textContent = sc.efficiency;
         document.getElementById('bmRunStatus').textContent =
           tel.outcome === 'goal' ? 'Mission complete • Goal reached' : 'Live run in progress...';
+
+        // 6 Required Live Telemetry Cards
+        document.getElementById('bmLatency').textContent = tel.lastLatencyMs.toFixed(2);
+        document.getElementById('bmLatencyAvg').textContent = sc.avgLatencyMs.toFixed(2);
+        document.getElementById('bmCurSpeed').textContent = spdKmh.toFixed(1);
+        document.getElementById('bmMaxSpdCard').textContent = tel.maxSpeedKmh.toFixed(0);
+        document.getElementById('bmSteerDeg').textContent = `${steerDeg >= 0 ? '+' : ''}${steerDeg.toFixed(1)}°`;
+        document.getElementById('bmSmoothness').textContent = sc.smoothnessPct;
+        const colCard = document.getElementById('bmCollisionsCard');
+        colCard.textContent = tel.collisions;
+        colCard.className = `text-base font-bold font-mono tabular mt-0.5 ${tel.collisions > 0 ? 'text-rose-400' : 'text-emerald-300'}`;
+        document.getElementById('bmProgressPct').textContent = `${pct}%`;
+        document.getElementById('bmProgressBar').style.width = `${pct}%`;
+        document.getElementById('bmElapsedCard').textContent = `${tel.elapsed.toFixed(1)}s`;
 
         document.getElementById('bmCollisions').textContent = tel.collisions;
         document.getElementById('bmCollisions').className = `font-bold tabular ${tel.collisions > 0 ? 'text-rose-400' : 'text-emerald-300'}`;
@@ -4029,29 +4329,106 @@
       drawOne('chartSteer', h.steer, -35, 35, '#a78bfa', true);
     },
 
-    runBenchmarkSuite() {
+    openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('hidden');
+    },
+
+    closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    },
+
+    runBenchmarkSuite(openModal = true) {
       const results = SCENARIOS.map(s => runHeadlessScenario(this.sceneId, s.id, this.params));
       this.suiteResults = results;
       const passed = results.filter(r => r.status === 'PASS').length;
-      const avgScore = Math.round(results.reduce((s, r) => s + r.score, 0) / results.length);
+      const avgLat = (results.reduce((s, r) => s + r.avgLatencyMs, 0) / results.length).toFixed(2);
+      const avgSmooth = Math.round(results.reduce((s, r) => s + r.smoothnessPct, 0) / results.length);
       const totalCol = results.reduce((s, r) => s + r.collisions, 0);
 
+      // Update sidebar mini summary & table
       const sumEl = document.getElementById('suiteSummary');
-      sumEl.textContent = `${this.road.shortName}: ${passed}/5 PASS • Avg ${avgScore}/100 • Total Col: ${totalCol}`;
+      sumEl.textContent = `${this.road.shortName}: ${passed}/5 PASS • Avg ${avgLat}ms • Smooth ${avgSmooth}% • Col: ${totalCol}`;
       sumEl.classList.remove('hidden');
 
       document.getElementById('suiteTableBody').innerHTML = results.map(r => {
         const badge = r.status === 'PASS' ? 'bg-emerald-500/20 text-emerald-300' :
                       r.status === 'WARN' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300';
         return `<tr class="border-b border-slate-800/70 hover:bg-slate-800/30 cursor-pointer" onclick="app.selectScenario('${r.scenarioId}')">
-          <td class="py-1.5 pr-1 text-slate-200 truncate max-w-[115px]">${r.scenarioName.split(' ')[0]} ${r.scenarioName.split(' ')[1] || ''}</td>
-          <td class="py-1.5 px-1 text-center"><span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${badge}">${r.status}</span></td>
-          <td class="py-1.5 px-1 text-right text-cyan-300 font-bold tabular">${r.score}</td>
+          <td class="py-1.5 pr-1 text-slate-200 truncate max-w-[100px]">${r.scenarioName.split(' ')[0]} ${r.scenarioName.split(' ')[1] || ''}</td>
+          <td class="py-1.5 px-1 text-center"><span class="px-1 py-0.5 rounded text-[8.5px] font-bold ${badge}">${r.status}</span></td>
+          <td class="py-1.5 px-1 text-right text-cyan-300 tabular">${r.avgLatencyMs.toFixed(2)}</td>
+          <td class="py-1.5 px-1 text-right text-emerald-300 tabular">${r.smoothnessPct}%</td>
           <td class="py-1.5 px-1 text-right ${r.collisions ? 'text-rose-400 font-bold' : 'text-slate-300'} tabular">${r.collisions}</td>
-          <td class="py-1.5 px-1 text-right text-amber-300 tabular">${r.potholeHits}</td>
           <td class="py-1.5 pl-1 text-right text-slate-400 tabular">${r.elapsedSec}s</td>
         </tr>`;
       }).join('');
+
+      // Populate full Benchmark Report Modal
+      document.getElementById('modalBenchSubtitle').textContent =
+        `Scene: ${this.road.name} • Real-Time Physics, Prediction & Potential-Field Replanner`;
+      document.getElementById('modalBenchStats').innerHTML = `
+        <div class="rounded-xl bg-[#08101e] border border-emerald-500/35 p-2.5 text-center">
+          <div class="text-[9.5px] text-slate-400">Scenarios Passed</div>
+          <div class="text-lg font-bold text-emerald-300 mt-0.5">${passed} / 5</div>
+        </div>
+        <div class="rounded-xl bg-[#08101e] border border-cyan-500/35 p-2.5 text-center">
+          <div class="text-[9.5px] text-slate-400">Avg Latency</div>
+          <div class="text-lg font-bold text-cyan-300 mt-0.5">${avgLat} ms</div>
+        </div>
+        <div class="rounded-xl bg-[#08101e] border border-violet-500/35 p-2.5 text-center">
+          <div class="text-[9.5px] text-slate-400">Avg Smoothness</div>
+          <div class="text-lg font-bold text-violet-300 mt-0.5">${avgSmooth}%</div>
+        </div>
+        <div class="rounded-xl bg-[#08101e] border ${totalCol ? 'border-rose-500/50' : 'border-emerald-500/35'} p-2.5 text-center">
+          <div class="text-[9.5px] text-slate-400">Total Collisions</div>
+          <div class="text-lg font-bold ${totalCol ? 'text-rose-400' : 'text-emerald-300'} mt-0.5">${totalCol}</div>
+        </div>
+      `;
+      document.getElementById('modalBenchBody').innerHTML = results.map(r => {
+        const badge = r.status === 'PASS' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                      r.status === 'WARN' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        return `<tr class="hover:bg-slate-800/35">
+          <td class="py-2.5 px-3 text-slate-100 font-semibold">${r.scenarioName}</td>
+          <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold ${badge}">${r.status}</span></td>
+          <td class="py-2.5 px-2 text-right text-cyan-300 tabular">${r.avgLatencyMs.toFixed(2)} ms</td>
+          <td class="py-2.5 px-2 text-right text-emerald-300 tabular">${r.smoothnessPct}%</td>
+          <td class="py-2.5 px-2 text-right text-slate-200 tabular">${r.elapsedSec.toFixed(1)} s</td>
+          <td class="py-2.5 px-3 text-right font-bold tabular ${r.collisions ? 'text-rose-400' : 'text-emerald-300'}">${r.collisions}</td>
+        </tr>`;
+      }).join('');
+
+      if (openModal) this.openModal('benchmarkModal');
+    },
+
+    copyReportSummary(btnId) {
+      const payload = this.suiteResults || [runHeadlessScenario(this.sceneId, this.scenarioId, this.params)];
+      const passed = payload.filter(r => r.status === 'PASS').length;
+      const lines = [
+        `CH-13: BharatDrive — Benchmark Summary (${this.road.name})`,
+        `Passed: ${passed}/${payload.length} | Total Collisions: ${payload.reduce((s, r) => s + r.collisions, 0)}`,
+        '----------------------------------------------------------------------',
+        ...payload.map(r => `${r.scenarioName.padEnd(23)} | ${r.status.padEnd(4)} | ${r.avgLatencyMs.toFixed(2)} ms | Smooth ${r.smoothnessPct}% | ${r.elapsedSec.toFixed(1)}s | Col: ${r.collisions}`)
+      ];
+      const text = lines.join('\n');
+      const done = () => {
+        const btn = document.getElementById(btnId);
+        if (btn) {
+          const orig = btn.textContent;
+          btn.textContent = '✓ Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1600);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(done);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (err) {}
+        document.body.removeChild(ta);
+        done();
+      }
     },
 
     exportReport(format) {
@@ -4068,7 +4445,7 @@
         blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
         filename = `bharatdrive-${this.sceneId}-report.json`;
       } else {
-        const cols = ['sceneId', 'scenarioName', 'status', 'score', 'grade', 'safety', 'comfort', 'efficiency', 'collisions', 'nearMisses', 'potholeHits', 'minClearM', 'avgSpeedKmh', 'elapsedSec'];
+        const cols = ['sceneId', 'scenarioName', 'status', 'avgLatencyMs', 'smoothnessPct', 'elapsedSec', 'collisions', 'score', 'grade', 'safety', 'comfort', 'efficiency', 'nearMisses', 'potholeHits', 'minClearM', 'avgSpeedKmh'];
         const lines = [cols.join(',')];
         for (const r of payload) lines.push(cols.map(c => `"${r[c]}"`).join(','));
         blob = new Blob([lines.join('\n')], { type: 'text/csv' });
@@ -4146,7 +4523,14 @@
       // Keyboard shortcuts
       window.addEventListener('keydown', (e) => {
         if (e.target.tagName === 'INPUT') return;
-        if (e.code === 'Space') { e.preventDefault(); this.togglePlay(); }
+        if (e.key === 'Escape') {
+          this.setTool('inspect');
+          this.closeModal('benchmarkModal');
+          this.closeModal('architectureModal');
+          const menu = document.getElementById('spawnHazardMenu');
+          if (menu) menu.classList.add('hidden');
+        }
+        else if (e.code === 'Space') { e.preventDefault(); this.togglePlay(); }
         else if (e.key === 'r' || e.key === 'R') this.resetSim();
         else if (e.key === 's' || e.key === 'S') this.stepOnce();
         else if (['1', '2', '3', '4', '5'].includes(e.key)) {
