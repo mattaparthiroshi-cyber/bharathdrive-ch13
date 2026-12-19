@@ -1,0 +1,4164 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CH-13: BharatDrive — Adaptive Autonomous Navigation on Unstructured Roads</title>
+  <!-- Tailwind CSS via CDN (no build step required) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            hud: {
+              bg: '#070b12',
+              panel: '#0c1320',
+              card: '#101a2b',
+              border: '#1d2c44',
+              accent: '#22d3ee',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              rose: '#f43f5e',
+              violet: '#a78bfa'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* =========================================================================
+       HUD Custom Styling (Minimal polish on top of Tailwind CSS)
+       ========================================================================= */
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #070b12;
+      color: #e2e8f0;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Sleek dark scrollbar for sidebar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0a101b; }
+    ::-webkit-scrollbar-thumb { background: #22344f; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334e75; }
+
+    /* Custom range sliders */
+    input[type="range"].hud-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: #1b2a42;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #22d3ee;
+      border: 2px solid #07101d;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.16);
+    }
+    input[type="range"].hud-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #22d3ee;
+      border: 2px solid #07101d;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+    }
+
+    /* Subtle HUD scanline grid on canvas backdrop */
+    .canvas-backdrop {
+      background-color: #050911;
+      background-image:
+        radial-gradient(circle at 50% 50%, rgba(16, 26, 43, 0.5) 0%, rgba(5, 9, 17, 0.95) 100%),
+        linear-gradient(rgba(34, 211, 238, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 211, 238, 0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+    }
+
+    /* Pulsing live dot */
+    @keyframes hudPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .pulse-dot { animation: hudPulse 1.6s ease-in-out infinite; }
+    .glow-cyan { box-shadow: 0 0 14px rgba(34, 211, 238, 0.25); }
+    .glow-emerald { box-shadow: 0 0 14px rgba(16, 185, 129, 0.28); }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col font-sans select-none bg-[#070b12] text-slate-100">
+
+  <!-- =======================================================================
+       TOP COMMAND BAR (Title, Scene Selector, 5 Scenarios, Sim Controls)
+       ======================================================================= -->
+  <header class="shrink-0 bg-[#0b121e]/95 border-b border-slate-800/90 backdrop-blur px-3 py-2 flex flex-col gap-1.5 z-20">
+    <!-- Row 1: Brand + Scene Selector + Simulation Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400/20 via-sky-500/20 to-emerald-400/20 border border-cyan-400/40 flex items-center justify-center shrink-0 glow-cyan">
+          <svg class="w-4.5 h-4.5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"/>
+            <circle cx="12" cy="11" r="2.2" fill="currentColor" stroke="none"/>
+            <path stroke-linecap="round" d="M9 16.5c1-.8 5-.8 6 0"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-[15px] font-bold tracking-tight text-white truncate">
+              <span class="text-cyan-400 font-mono mr-1">CH-13:</span>BharatDrive
+            </h1>
+            <span class="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot"></span>
+              AUTONOMOUS v2.4
+            </span>
+          </div>
+          <p class="text-[10.5px] text-slate-400 truncate leading-tight">Adaptive Autonomous Navigation on Unstructured Roads</p>
+        </div>
+      </div>
+
+      <!-- Scene Selector -->
+      <div class="flex items-center gap-1 bg-[#070c16] border border-slate-800 rounded-lg p-0.5">
+        <button id="btnScene1" onclick="app.selectScene('market')"
+          class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-current opacity-80"></span>
+          <span>Scene 1: Crowded Market Road</span>
+        </button>
+        <button id="btnScene2" onclick="app.selectScene('tjunction')"
+          class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-all flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-current opacity-80"></span>
+          <span>Scene 2: Informal T-Junction</span>
+        </button>
+      </div>
+
+      <!-- Simulation Controls -->
+      <div class="flex items-center gap-1.5">
+        <button id="btnPlayPause" onclick="app.togglePlay()" title="Play / Pause (Space)"
+          class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition flex items-center gap-1.5 glow-cyan">
+          <span id="playIcon">⏸</span>
+          <span id="playLabel">Pause</span>
+        </button>
+        <button onclick="app.stepOnce()" title="Step 1 frame (S)"
+          class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-200 transition">
+          ⏭ Step
+        </button>
+        <button onclick="app.resetSim()" title="Reset simulation (R)"
+          class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-200 transition">
+          ↺ Reset
+        </button>
+        <div class="flex items-center bg-[#070c16] border border-slate-800 rounded-lg p-0.5 ml-0.5">
+          <button data-speed="0.5" onclick="app.setSpeed(0.5)" class="speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition">0.5x</button>
+          <button data-speed="1" onclick="app.setSpeed(1)" class="speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition">1x</button>
+          <button data-speed="2" onclick="app.setSpeed(2)" class="speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition">2x</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 2: 5 Required Indian Traffic Scenarios + Live State Chip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 border-t border-slate-800/60">
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-500 mr-1">Scenarios:</span>
+        <div id="scenarioButtons" class="flex flex-wrap items-center gap-1"></div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="hudStateBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="hudStateText">CRUISING</span>
+        </span>
+        <span class="text-[10.5px] font-mono text-slate-400 tabular">
+          t=<span id="hudSimTime" class="text-slate-200">0.0s</span>
+          <span class="text-slate-600 mx-1">|</span>
+          <span id="hudFps" class="text-cyan-300">60</span> FPS
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- =======================================================================
+       MAIN WORKSPACE (Center Canvas + Right Telemetry Sidebar)
+       ======================================================================= -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- CENTER: High-DPI Responsive Top-Down Simulation Canvas -->
+    <main class="flex-1 relative min-w-0 min-h-0 canvas-backdrop overflow-hidden flex items-center justify-center" id="canvasContainer">
+      <canvas id="simCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+      <!-- Top-Left Floating Quick Layer Chips -->
+      <div class="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1 z-10">
+        <button data-layer="camera" onclick="app.toggleLayer('camera')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Camera</button>
+        <button data-layer="lidar" onclick="app.toggleLayer('lidar')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">LiDAR</button>
+        <button data-layer="radar" onclick="app.toggleLayer('radar')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Radar</button>
+        <button data-layer="fusion" onclick="app.toggleLayer('fusion')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Fusion</button>
+        <button data-layer="predict" onclick="app.toggleLayer('predict')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Predict</button>
+        <button data-layer="path" onclick="app.toggleLayer('path')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Path</button>
+        <button data-layer="risk" onclick="app.toggleLayer('risk')" class="layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md">Risk Map</button>
+      </div>
+
+      <!-- Top-Right Floating Mission Progress Card -->
+      <div class="absolute top-2.5 right-2.5 bg-[#09111e]/85 backdrop-blur-md border border-slate-700/70 rounded-lg px-2.5 py-1.5 min-w-[175px] z-10 pointer-events-none">
+        <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <span id="overlaySceneLabel" class="text-slate-200 truncate max-w-[115px]">Market Road</span>
+          <span id="overlayProgressPct" class="text-emerald-400 font-semibold tabular">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+          <div id="overlayProgressBar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between text-[9.5px] font-mono text-slate-400 mt-1 tabular">
+          <span>Goal: <span id="overlayDistGoal" class="text-slate-200">70.0m</span></span>
+          <span>Clear: <span id="overlayMinClear" class="text-cyan-300">--</span></span>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Tesla/Waymo Style Ego Instrument Cluster -->
+      <div class="absolute bottom-2.5 left-2.5 flex items-center gap-2.5 bg-[#09111e]/88 backdrop-blur-md border border-slate-700/70 rounded-xl px-3 py-2 z-10 pointer-events-none">
+        <!-- Speedometer -->
+        <div class="text-center pr-2.5 border-r border-slate-800">
+          <div id="clusterSpeed" class="text-2xl font-bold font-mono leading-none text-white tabular">0</div>
+          <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 mt-0.5">km/h</div>
+        </div>
+        <!-- Live Rotating Steering Wheel -->
+        <div class="flex flex-col items-center pr-2.5 border-r border-slate-800">
+          <svg id="clusterWheel" class="w-8 h-8 text-cyan-300 transition-transform duration-75" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6">
+            <circle cx="20" cy="20" r="15" stroke-opacity="0.9"/>
+            <circle cx="20" cy="20" r="4" fill="currentColor" fill-opacity="0.25"/>
+            <line x1="20" y1="5" x2="20" y2="16"/>
+            <line x1="7.5" y1="27" x2="16.5" y2="22"/>
+            <line x1="32.5" y1="27" x2="23.5" y2="22"/>
+          </svg>
+          <span id="clusterSteerDeg" class="text-[9.5px] font-mono text-slate-300 tabular mt-0.5">0.0°</span>
+        </div>
+        <!-- Gear / Blinkers / Status -->
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-1.5 text-[10px] font-mono">
+            <span id="blinkerL" class="text-slate-600 transition-colors">◀</span>
+            <span id="clusterGear" class="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold">D</span>
+            <span id="blinkerR" class="text-slate-600 transition-colors">▶</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[9.5px] font-mono">
+            <span id="clusterBrake" class="px-1 rounded bg-slate-800 text-slate-500">BRK</span>
+            <span id="clusterHorn" class="px-1 rounded bg-slate-800 text-slate-500">HRN</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Interactive Test Drop Toolbar -->
+      <div class="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-[#09111e]/88 backdrop-blur-md border border-slate-700/70 rounded-lg p-1 z-10">
+        <span class="text-[9.5px] font-mono text-slate-500 px-1.5 hidden sm:inline">TOOL:</span>
+        <button data-tool="inspect" onclick="app.setTool('inspect')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Hover/click to inspect actors">Inspect</button>
+        <button data-tool="pedestrian" onclick="app.setTool('pedestrian')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop jaywalking pedestrian">+Ped</button>
+        <button data-tool="cow" onclick="app.setTool('cow')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop stray cattle">+Cow</button>
+        <button data-tool="pothole" onclick="app.setTool('pothole')" class="tool-btn px-2 py-1 rounded text-[10px] font-mono transition" title="Click road to drop pothole">+Pothole</button>
+      </div>
+
+      <!-- Hover Actor Inspector Tooltip -->
+      <div id="hoverTooltip" class="hidden absolute pointer-events-none z-20 bg-[#080f1b]/95 border border-cyan-500/40 rounded-lg px-2.5 py-1.5 text-[10px] font-mono text-slate-200 shadow-xl backdrop-blur"></div>
+
+      <!-- Emergency Stop / Path Blocked Red HUD Badge -->
+      <div id="blockedBadge" class="hidden absolute top-12 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-rose-950/92 border border-rose-500/80 rounded-xl px-4 py-1.5 shadow-2xl backdrop-blur-md flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-rose-400 pulse-dot shrink-0"></span>
+        <div class="leading-tight">
+          <div class="text-[11px] font-mono font-bold tracking-wider text-rose-200">HOLDING: PATH BLOCKED</div>
+          <div id="blockedBadgeSub" class="text-[9.5px] font-mono text-rose-300/85">Safe emergency stop active — waiting for corridor to clear</div>
+        </div>
+      </div>
+
+      <!-- End-of-Run Compact Banner -->
+      <div id="statusBanner" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-20 bg-[#0a1322]/95 border rounded-xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3">
+        <div id="statusBannerIcon" class="text-lg">✓</div>
+        <div>
+          <div id="statusBannerTitle" class="text-xs font-bold tracking-wide text-white">GOAL REACHED</div>
+          <div id="statusBannerSub" class="text-[10.5px] text-slate-300 font-mono">Score 94/100 • 0 collisions</div>
+        </div>
+        <div class="flex items-center gap-1.5 ml-2">
+          <button onclick="app.resetSim()" class="px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white transition">Replay</button>
+          <button onclick="app.nextScenario()" class="px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">Next →</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: Sensors & Perception | Planning & Safety | Benchmark Report -->
+    <aside class="w-[330px] lg:w-[372px] shrink-0 flex flex-col border-l border-slate-800/90 bg-[#0b1220] min-h-0 z-10">
+      <!-- Tab Navigation -->
+      <nav class="shrink-0 grid grid-cols-3 border-b border-slate-800 bg-[#080e19]">
+        <button data-tab="perception" onclick="app.switchTab('perception')"
+          class="tab-btn py-2.5 px-1 text-[10.5px] font-semibold border-b-2 transition text-center leading-tight">
+          Sensors &amp;<br/>Perception
+        </button>
+        <button data-tab="planning" onclick="app.switchTab('planning')"
+          class="tab-btn py-2.5 px-1 text-[10.5px] font-semibold border-b-2 transition text-center leading-tight">
+          Planning &amp;<br/>Safety
+        </button>
+        <button data-tab="benchmark" onclick="app.switchTab('benchmark')"
+          class="tab-btn py-2.5 px-1 text-[10.5px] font-semibold border-b-2 transition text-center leading-tight">
+          Benchmark<br/>Report
+        </button>
+      </nav>
+
+      <!-- Tab Panels Container -->
+      <div class="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
+
+        <!-- ==================== TAB 1: SENSORS & PERCEPTION ==================== -->
+        <section id="tab-perception" class="space-y-3">
+          <!-- Visibility / Conditions Selector -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Environment Conditions</h2>
+              <span id="weatherRangeLabel" class="text-[10px] font-mono text-slate-400">Range: 30m</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1">
+              <button data-weather="clear" onclick="app.setWeather('clear')" class="weather-btn py-1 rounded-md text-[10.5px] font-medium border transition">☀ Clear</button>
+              <button data-weather="dust" onclick="app.setWeather('dust')" class="weather-btn py-1 rounded-md text-[10.5px] font-medium border transition">🌫 Dusty</button>
+              <button data-weather="dusk" onclick="app.setWeather('dusk')" class="weather-btn py-1 rounded-md text-[10.5px] font-medium border transition">🌙 Dusk</button>
+            </div>
+          </div>
+
+          <!-- Multi-Sensor Independent ON/OFF Toggle Switches -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Multi-Sensor Suite</h2>
+              <span id="activeSensorCount" class="text-[9.5px] font-mono text-emerald-300">4 / 4 ON</span>
+            </div>
+            <div class="space-y-1.5" id="sensorSwitchList"></div>
+            <div class="grid grid-cols-2 gap-1.5 text-[10.5px] mt-2 pt-2 border-t border-slate-800/80" id="layerToggleGrid"></div>
+          </div>
+
+          <!-- Sensor Health & Metrics -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">LiDAR Returns</div>
+              <div class="text-base font-bold font-mono text-emerald-300 tabular mt-0.5"><span id="statLidarHits">0</span><span class="text-[10px] text-slate-500 font-normal"> / 56</span></div>
+              <div class="text-[9.5px] text-slate-500 mt-0.5">360° laser rangefinder</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Tracked Objects</div>
+              <div class="text-base font-bold font-mono text-cyan-300 tabular mt-0.5"><span id="statTrackedCount">0</span><span class="text-[10px] text-slate-500 font-normal"> active</span></div>
+              <div class="text-[9.5px] text-slate-500 mt-0.5"><span id="statOccludedCount">0</span> occluded</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Nearest Threat</div>
+              <div id="statNearestThreat" class="text-base font-bold font-mono text-amber-300 tabular mt-0.5">--</div>
+              <div id="statNearestType" class="text-[9.5px] text-slate-500 mt-0.5 truncate">No active threat</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Mean Confidence</div>
+              <div id="statMeanConf" class="text-base font-bold font-mono text-blue-300 tabular mt-0.5">--%</div>
+              <div class="text-[9.5px] text-slate-500 mt-0.5" id="statFusionSummary">Kalman: 0 fused</div>
+            </div>
+          </div>
+
+          <!-- Detected Class Breakdown -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300 mb-2">Object Classification</h2>
+            <div class="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsPed" class="text-sm font-bold text-violet-300 tabular">0</div><div class="text-slate-500">Ped</div></div>
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsCow" class="text-sm font-bold text-rose-300 tabular">0</div><div class="text-slate-500">Cattle</div></div>
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsAuto" class="text-sm font-bold text-amber-300 tabular">0</div><div class="text-slate-500">Auto</div></div>
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsVeh" class="text-sm font-bold text-sky-300 tabular">0</div><div class="text-slate-500">Veh/2W</div></div>
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsCart" class="text-sm font-bold text-orange-300 tabular">0</div><div class="text-slate-500">Cart</div></div>
+              <div class="bg-[#0a1220] rounded-lg py-1.5 border border-slate-800"><div id="clsPot" class="text-sm font-bold text-yellow-200 tabular">0</div><div class="text-slate-500">Pothole</div></div>
+            </div>
+          </div>
+
+          <!-- Fused Objects Detected Table (Kalman-Filter Style Tracking) -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Fused Objects Detected</h2>
+              <span id="fusedBadgeCount" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">0 Multi · 0 Single</span>
+            </div>
+            <div class="overflow-x-auto max-h-[230px] overflow-y-auto pr-0.5">
+              <table class="w-full text-[9.5px] font-mono border-collapse">
+                <thead class="sticky top-0 bg-hud-card z-10">
+                  <tr class="text-slate-400 border-b border-slate-700/80">
+                    <th class="text-left py-1 pr-1 font-semibold">Class</th>
+                    <th class="text-right py-1 px-1 font-semibold">Dist (m)</th>
+                    <th class="text-right py-1 px-1 font-semibold">Speed (m/s)</th>
+                    <th class="text-center py-1 px-1 font-semibold">Sensors</th>
+                    <th class="text-right py-1 pl-1 font-semibold">Conf %</th>
+                  </tr>
+                </thead>
+                <tbody id="fusedTableBody">
+                  <tr><td colspan="5" class="text-center py-3 text-slate-500">Waiting for sensor returns...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: PLANNING & SAFETY ==================== -->
+        <section id="tab-planning" class="hidden space-y-3">
+          <!-- Safety Supervisor Status -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Safety Supervisor</h2>
+              <span id="supStatePill" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">CRUISING</span>
+            </div>
+            <p id="supReason" class="text-[11px] text-slate-300 mt-1.5 leading-snug">Path clear along adaptive corridor.</p>
+            <!-- Risk Gauge -->
+            <div class="mt-2.5">
+              <div class="flex justify-between text-[10px] font-mono mb-1">
+                <span class="text-slate-400">Instant Risk Index</span>
+                <span id="supRiskScore" class="text-emerald-300 font-bold tabular">12 / 100</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="supRiskBar" class="h-full rounded-full transition-all duration-150 bg-emerald-400" style="width: 12%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kinematic & Safety Readouts -->
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Min TTC</div>
+              <div id="planTtc" class="text-base font-bold font-mono text-emerald-300 tabular mt-0.5">&gt;9.9s</div>
+              <div class="text-[9.5px] text-slate-500">Time-to-collision</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Min Clearance</div>
+              <div id="planClear" class="text-base font-bold font-mono text-cyan-300 tabular mt-0.5">-- m</div>
+              <div class="text-[9.5px] text-slate-500">Body-to-obstacle</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Target / Ego Spd</div>
+              <div class="text-sm font-bold font-mono text-white tabular mt-0.5"><span id="planTargetSpd">0</span> / <span id="planCurSpd" class="text-cyan-300">0</span> <span class="text-[9.5px] text-slate-500 font-normal">km/h</span></div>
+              <div class="text-[9.5px] text-slate-500">Accel: <span id="planAccel" class="tabular">0.0</span> m/s²</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Steering Angle</div>
+              <div id="planSteer" class="text-base font-bold font-mono text-violet-300 tabular mt-0.5">0.0°</div>
+              <div class="text-[9.5px] text-slate-500">Yaw rate: <span id="planYaw" class="tabular">0.0</span>°/s</div>
+            </div>
+          </div>
+
+          <!-- Winning Trajectory Cost Breakdown -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Selected Rollout Cost</h2>
+              <span id="planCandCount" class="text-[9.5px] font-mono text-slate-500">17 arcs</span>
+            </div>
+            <div class="space-y-2 text-[10px] font-mono">
+              <div>
+                <div class="flex justify-between text-slate-300 mb-0.5"><span>Obstacle Clearance</span><span id="costObsVal" class="tabular">0.0</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="costObsBar" class="h-full bg-rose-400 transition-all duration-150" style="width:0%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-slate-300 mb-0.5"><span>Pothole Discomfort</span><span id="costPotVal" class="tabular">0.0</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="costPotBar" class="h-full bg-amber-400 transition-all duration-150" style="width:0%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-slate-300 mb-0.5"><span>Smoothness / Jerk</span><span id="costSmoothVal" class="tabular">0.0</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="costSmoothBar" class="h-full bg-cyan-400 transition-all duration-150" style="width:0%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-slate-300 mb-0.5"><span>Goal Progress Penalty</span><span id="costGoalVal" class="tabular">0.0</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="costGoalBar" class="h-full bg-emerald-400 transition-all duration-150" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Adaptive Planner Parameters (Live Tuning) -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Planner Parameters</h2>
+              <button onclick="app.resetParams()" class="text-[10px] font-mono text-slate-400 hover:text-cyan-300 transition">Reset Defaults</button>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] mb-1">
+                <span class="text-slate-300">Max Cruise Speed</span>
+                <span id="paramMaxSpeedVal" class="font-mono text-cyan-300 tabular">32 km/h</span>
+              </div>
+              <input id="paramMaxSpeed" type="range" min="16" max="46" step="2" value="32" class="hud-slider" oninput="app.updateParam('maxSpeed', this.value)" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] mb-1">
+                <span class="text-slate-300">Safety Margin Buffer</span>
+                <span id="paramSafetyVal" class="font-mono text-cyan-300 tabular">1.15 m</span>
+              </div>
+              <input id="paramSafety" type="range" min="0.5" max="2.0" step="0.05" value="1.15" class="hud-slider" oninput="app.updateParam('safetyMargin', this.value)" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] mb-1">
+                <span class="text-slate-300">Pothole Aversion</span>
+                <span id="paramPotholeVal" class="font-mono text-cyan-300 tabular">1.4x</span>
+              </div>
+              <input id="paramPothole" type="range" min="0.0" max="2.5" step="0.1" value="1.4" class="hud-slider" oninput="app.updateParam('potholeAversion', this.value)" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] mb-1">
+                <span class="text-slate-300">Driving Profile</span>
+                <span id="paramAssertVal" class="font-mono text-cyan-300 tabular">Balanced</span>
+              </div>
+              <input id="paramAssert" type="range" min="0.5" max="1.5" step="0.1" value="1.0" class="hud-slider" oninput="app.updateParam('assertiveness', this.value)" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] mb-1">
+                <span class="text-slate-300">Plan Lookahead</span>
+                <span id="paramLookVal" class="font-mono text-cyan-300 tabular">14.0 m</span>
+              </div>
+              <input id="paramLook" type="range" min="9" max="20" step="0.5" value="14.0" class="hud-slider" oninput="app.updateParam('lookahead', this.value)" />
+            </div>
+
+            <label class="flex items-center justify-between pt-1 cursor-pointer text-[11px] text-slate-300">
+              <span>Polite Horn Nudge (Cattle / Auto)</span>
+              <input id="paramHorn" type="checkbox" checked onchange="app.updateParam('hornEnabled', this.checked)" class="accent-cyan-400 w-3.5 h-3.5" />
+            </label>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: BENCHMARK REPORT ==================== -->
+        <section id="tab-benchmark" class="hidden space-y-3">
+          <!-- Overall Score Hero Card -->
+          <div class="bg-gradient-to-br from-[#0e1a2e] to-[#0a1422] border border-cyan-500/30 rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-cyan-300">Active Run Score</div>
+              <div class="flex items-baseline gap-2 mt-0.5">
+                <span id="bmOverallScore" class="text-3xl font-bold font-mono text-white tabular">--</span>
+                <span class="text-xs font-mono text-slate-400">/ 100</span>
+              </div>
+              <div id="bmRunStatus" class="text-[10.5px] font-mono text-emerald-300 mt-0.5">In progress...</div>
+            </div>
+            <div class="w-14 h-14 rounded-2xl border-2 border-emerald-400/50 bg-emerald-500/10 flex items-center justify-center">
+              <span id="bmGrade" class="text-2xl font-black font-mono text-emerald-300">--</span>
+            </div>
+          </div>
+
+          <!-- Sub-Scores -->
+          <div class="grid grid-cols-3 gap-1.5 text-center font-mono">
+            <div class="bg-hud-card border border-hud-border rounded-lg p-2">
+              <div class="text-[9.5px] text-slate-400">Safety</div>
+              <div id="bmSafetyScore" class="text-sm font-bold text-emerald-300 tabular mt-0.5">--</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-lg p-2">
+              <div class="text-[9.5px] text-slate-400">Comfort</div>
+              <div id="bmComfortScore" class="text-sm font-bold text-cyan-300 tabular mt-0.5">--</div>
+            </div>
+            <div class="bg-hud-card border border-hud-border rounded-lg p-2">
+              <div class="text-[9.5px] text-slate-400">Efficiency</div>
+              <div id="bmEffScore" class="text-sm font-bold text-violet-300 tabular mt-0.5">--</div>
+            </div>
+          </div>
+
+          <!-- Detailed Run Telemetry Grid -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10.5px] font-mono">
+            <div class="flex justify-between"><span class="text-slate-400">Collisions:</span><span id="bmCollisions" class="text-emerald-300 font-bold tabular">0</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Near-Misses:</span><span id="bmNearMiss" class="text-slate-200 tabular">0</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Pothole Hits:</span><span id="bmPotholes" class="text-amber-300 tabular">0</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Hard Brakes:</span><span id="bmHardBrakes" class="text-slate-200 tabular">0</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Avg Speed:</span><span id="bmAvgSpd" class="text-cyan-300 tabular">0 km/h</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Max Speed:</span><span id="bmMaxSpd" class="text-slate-200 tabular">0 km/h</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Min Clear:</span><span id="bmMinClear" class="text-cyan-300 tabular">-- m</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Elapsed:</span><span id="bmElapsed" class="text-slate-200 tabular">0.0 s</span></div>
+          </div>
+
+          <!-- Live Sparkline Charts -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5 space-y-2">
+            <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">Live Telemetry Traces</h2>
+            <div>
+              <div class="flex justify-between text-[9.5px] font-mono text-slate-400 mb-0.5">
+                <span>Speed Profile (km/h)</span><span id="chartSpdNow" class="text-cyan-300 tabular">0</span>
+              </div>
+              <canvas id="chartSpeed" width="320" height="48" class="w-full h-12 rounded bg-[#070d17] border border-slate-800/80"></canvas>
+            </div>
+            <div>
+              <div class="flex justify-between text-[9.5px] font-mono text-slate-400 mb-0.5">
+                <span>Min Clearance (m)</span><span id="chartClrNow" class="text-emerald-300 tabular">--</span>
+              </div>
+              <canvas id="chartClear" width="320" height="48" class="w-full h-12 rounded bg-[#070d17] border border-slate-800/80"></canvas>
+            </div>
+            <div>
+              <div class="flex justify-between text-[9.5px] font-mono text-slate-400 mb-0.5">
+                <span>Steering Angle (°)</span><span id="chartStrNow" class="text-violet-300 tabular">0°</span>
+              </div>
+              <canvas id="chartSteer" width="320" height="44" class="w-full h-11 rounded bg-[#070d17] border border-slate-800/80"></canvas>
+            </div>
+          </div>
+
+          <!-- Full 5-Scenario Headless Benchmark Suite -->
+          <div class="bg-hud-card border border-hud-border rounded-xl p-2.5">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div>
+                <h2 class="text-[10.5px] font-mono uppercase tracking-wider text-cyan-300">5-Scenario Benchmark</h2>
+                <p class="text-[9.5px] text-slate-500">Runs real physics &amp; planner headless</p>
+              </div>
+              <button id="btnRunSuite" onclick="app.runBenchmarkSuite()"
+                class="px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shrink-0">
+                ▶ Run All 5
+              </button>
+            </div>
+            <div id="suiteSummary" class="hidden mb-2 text-[10px] font-mono bg-[#08101c] border border-emerald-500/30 rounded-lg px-2 py-1.5 text-emerald-300"></div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-[9.5px] font-mono border-collapse">
+                <thead>
+                  <tr class="text-slate-500 border-b border-slate-800">
+                    <th class="text-left py-1 pr-1">Scenario</th>
+                    <th class="text-center py-1 px-1">Res</th>
+                    <th class="text-right py-1 px-1">Scr</th>
+                    <th class="text-right py-1 px-1">Col</th>
+                    <th class="text-right py-1 px-1">Pot</th>
+                    <th class="text-right py-1 pl-1">Time</th>
+                  </tr>
+                </thead>
+                <tbody id="suiteTableBody">
+                  <tr>
+                    <td colspan="6" class="text-center py-3 text-slate-500">Click "Run All 5" to evaluate current scene</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="flex items-center gap-1.5 mt-2">
+              <button onclick="app.exportReport('json')" class="flex-1 py-1 rounded-md text-[10px] font-mono bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Export JSON</button>
+              <button onclick="app.exportReport('csv')" class="flex-1 py-1 rounded-md text-[10px] font-mono bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Export CSV</button>
+            </div>
+          </div>
+
+          <!-- Shortcuts Hint -->
+          <div class="text-[9.5px] font-mono text-slate-500 text-center pb-1">
+            Keys: <span class="text-slate-300">Space</span> Play/Pause • <span class="text-slate-300">S</span> Step • <span class="text-slate-300">R</span> Reset • <span class="text-slate-300">1–5</span> Scenarios
+          </div>
+        </section>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- =======================================================================
+       BHARATDRIVE SIMULATION, PERCEPTION, PLANNER & RENDERER ENGINE
+       All logic cleanly organized in logical sections with zero build step.
+       ======================================================================= -->
+  <script>
+  'use strict';
+
+  /* =========================================================================
+     SECTION 1: CONSTANTS, CONFIG & MATH HELPERS
+     ========================================================================= */
+  const WORLD_W = 1280;
+  const WORLD_H = 660;
+  const PPM = 16;                     // 16 pixels = 1 meter (80m x 41.25m world)
+  const FIXED_DT = 1 / 40;            // 40 Hz deterministic physics tick
+  const MAX_SIM_TIME = 55;            // Timeout guard for headless benchmarks
+
+  const EGO_SPEC = {
+    length: 4.35,                     // meters (70 px)
+    width: 1.88,                      // meters (30 px)
+    wheelbase: 2.68,                  // meters (axle-to-axle)
+    frontOverhang: 0.85,
+    rearOverhang: 0.82,
+    maxSteerDeg: 32,
+    maxSteerRad: 32 * Math.PI / 180,
+    maxSteerRate: 1.95,               // rad/s
+    maxAccel: 3.1,                    // m/s^2
+    maxDecel: 6.4,                    // m/s^2 (emergency braking)
+    comfortDecel: 2.8,                // m/s^2
+    circleOffsets: [-1.15, 0.0, 1.15],// 3-circle longitudinal footprint (m)
+    circleRadius: 0.96                // meters
+  };
+
+  const DEFAULT_PARAMS = {
+    maxSpeed: 32,          // km/h
+    safetyMargin: 1.15,    // meters
+    potholeAversion: 1.4,  // multiplier
+    assertiveness: 1.0,    // 0.5 cautious .. 1.5 assertive
+    lookahead: 14.0,       // meters
+    hornEnabled: true
+  };
+
+  const WEATHER_PRESETS = {
+    clear: { label: 'Clear', lidarRange: 28, camRangePx: 220, radarRangePx: 290, noise: 0.015, confBias: 0.96, fogAlpha: 0.0 },
+    dust:  { label: 'Dusty', lidarRange: 21, camRangePx: 175, radarRangePx: 250, noise: 0.055, confBias: 0.84, fogAlpha: 0.16 },
+    dusk:  { label: 'Dusk',  lidarRange: 25, camRangePx: 185, radarRangePx: 275, noise: 0.032, confBias: 0.88, fogAlpha: 0.28 }
+  };
+
+  // Simulated YOLOv8 class labels & realistic baseline confidence profiles
+  const YOLO_CLASS_META = {
+    cow:        { name: 'COW',        baseConf: 0.94, color: '#f43f5e' },
+    auto:       { name: 'AUTO',       baseConf: 0.91, color: '#f59e0b' },
+    pedestrian: { name: 'PEDESTRIAN', baseConf: 0.89, color: '#a78bfa' },
+    pothole:    { name: 'POTHOLE',    baseConf: 0.87, color: '#fde047' },
+    cart:       { name: 'PUSHCART',   baseConf: 0.93, color: '#fb923c' },
+    car:        { name: 'CAR',        baseConf: 0.95, color: '#38bdf8' },
+    scooter:    { name: 'SCOOTER',    baseConf: 0.90, color: '#22d3ee' }
+  };
+
+  const SCENARIOS = [
+    { id: 'jaywalking',   num: 1, name: 'Jaywalking Crowd',       short: '1. Jaywalking' },
+    { id: 'cattle',       num: 2, name: 'Stray Cattle Block',     short: '2. Stray Cattle' },
+    { id: 'autorickshaw', num: 3, name: 'Weaving Auto-Rickshaw',  short: '3. Weaving Auto' },
+    { id: 'chicane',      num: 4, name: 'Pothole & Cart Chicane', short: '4. Pothole Chicane' },
+    { id: 'tmerge',       num: 5, name: 'Unmarked T-Merge Rush',  short: '5. Unmarked Merge' }
+  ];
+
+  // Utility helpers
+  const clamp = (v, lo, hi) => v < lo ? lo : (v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+  const normAngle = (a) => {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  };
+  const rad2deg = (r) => r * 180 / Math.PI;
+  const deg2rad = (d) => d * Math.PI / 180;
+  const ms2kmh = (v) => v * 3.6;
+  const kmh2ms = (v) => v / 3.6;
+
+  // Deterministic PRNG (Mulberry32) so textures and benchmarks are reproducible
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* =========================================================================
+     SECTION 2: ROAD GEOMETRY, SCENES & 5 INDIAN TRAFFIC SCENARIOS
+     ========================================================================= */
+  function createSceneGeometry(sceneId) {
+    if (sceneId === 'market') {
+      // Scene 1: Narrower unstructured crowded market road (no painted lanes)
+      const topY = (x) => 228 + Math.sin(x * 0.0065) * 6 + Math.sin(x * 0.017 + 0.7) * 3;
+      const botY = (x) => 432 + Math.sin(x * 0.0058 + 1.2) * 6 - Math.sin(x * 0.015) * 3;
+      return {
+        id: 'market',
+        name: 'Crowded Market Road',
+        shortName: 'Market Road',
+        seed: 1301,
+        startX: 82, startY: 330,
+        goalX: 1196, goalY: 330,
+        goalRadius: 42,
+        centerY: 330,
+        topY, botY,
+        sideBranches: [],
+        isInsideAsphalt(x, y) {
+          return y >= topY(x) && y <= botY(x);
+        },
+        roadMarginAt(x, y) {
+          // Positive inside asphalt, negative outside
+          return Math.min(y - topY(x), botY(x) - y);
+        }
+      };
+    } else {
+      // Scene 2: Informal unmarked T-junction merging from bottom + feeder alley from top
+      const topY = (x) => 198 + Math.sin(x * 0.005) * 4;
+      const botY = (x) => 424 + Math.sin(x * 0.005 + 0.8) * 4;
+      const branches = [
+        // Bottom wide informal road merging at x = 640
+        { side: 'bottom', cx: 640, halfW: 78, flare: 46 },
+        // Top narrower informal alley merging at x = 885
+        { side: 'top', cx: 885, halfW: 52, flare: 32 }
+      ];
+      return {
+        id: 'tjunction',
+        name: 'Informal T-Junction',
+        shortName: 'T-Junction',
+        seed: 2602,
+        startX: 82, startY: 311,
+        goalX: 1196, goalY: 311,
+        goalRadius: 44,
+        centerY: 311,
+        topY, botY,
+        sideBranches: branches,
+        isInsideAsphalt(x, y) {
+          if (y >= topY(x) && y <= botY(x)) return true;
+          for (const b of branches) {
+            if (b.side === 'bottom' && y > botY(x)) {
+              const dy = y - botY(x);
+              const widen = b.flare * Math.exp(-dy / 36);
+              if (Math.abs(x - b.cx) <= b.halfW + widen) return true;
+            }
+            if (b.side === 'top' && y < topY(x)) {
+              const dy = topY(x) - y;
+              const widen = b.flare * Math.exp(-dy / 28);
+              if (Math.abs(x - b.cx) <= b.halfW + widen) return true;
+            }
+          }
+          return false;
+        },
+        roadMarginAt(x, y) {
+          // Ego navigates horizontally; keep Ego bounded to the main corridor
+          return Math.min(y - topY(x), botY(x) - y);
+        }
+      };
+    }
+  }
+
+  // Generate roadside stalls, trees, utility poles, crates (visual + LiDAR occlusion)
+  function generateEnvironmentProps(road) {
+    const rng = mulberry32(road.seed + 77);
+    const props = [];
+    const stallColors = ['#0ea5e9', '#ea580c', '#dc2626', '#16a34a', '#ca8a04', '#7c3aed', '#0d9488'];
+    const stallNames = ['Chai Stall', 'Sabzi', 'Fruit Cart', 'Pan Shop', 'Bakery', 'Tailor', 'Kirana', 'Juice'];
+
+    const blockedByBranch = (x, y, side, pad = 42) => {
+      for (const b of road.sideBranches) {
+        if (b.side === side && Math.abs(x - b.cx) < b.halfW + b.flare + pad) return true;
+      }
+      return false;
+    };
+
+    // Place roadside stalls & trees along top edge
+    let tx = 60;
+    while (tx < WORLD_W - 60) {
+      const edgeY = road.topY(tx);
+      if (blockedByBranch(tx, edgeY, 'top', 45)) { tx += 65; continue; }
+      const r = rng();
+      if (r < 0.56) {
+        const w = 58 + rng() * 44;
+        const h = 38 + rng() * 20;
+        const y = edgeY - 58 - h * 0.45 - rng() * 16;
+        props.push({
+          type: 'stall', x: tx, y, w, h, side: 'top',
+          color: stallColors[Math.floor(rng() * stallColors.length)],
+          stripe: rng() > 0.35,
+          label: stallNames[Math.floor(rng() * stallNames.length)],
+          angle: (rng() - 0.5) * 0.08
+        });
+        tx += w + 28 + rng() * 34;
+      } else {
+        const radius = 28 + rng() * 20;
+        props.push({
+          type: 'tree', x: tx + 16, y: edgeY - 76 - rng() * 30, radius,
+          seed: Math.floor(rng() * 9999),
+          shade: rng()
+        });
+        tx += 72 + rng() * 46;
+      }
+    }
+
+    // Place roadside stalls & trees along bottom edge
+    let bx = 55;
+    while (bx < WORLD_W - 60) {
+      const edgeY = road.botY(bx);
+      if (blockedByBranch(bx, edgeY, 'bottom', 50)) { bx += 68; continue; }
+      const r = rng();
+      if (r < 0.55) {
+        const w = 60 + rng() * 44;
+        const h = 38 + rng() * 22;
+        const y = edgeY + 58 + h * 0.45 + rng() * 16;
+        props.push({
+          type: 'stall', x: bx, y, w, h, side: 'bottom',
+          color: stallColors[Math.floor(rng() * stallColors.length)],
+          stripe: rng() > 0.35,
+          label: stallNames[Math.floor(rng() * stallNames.length)],
+          angle: (rng() - 0.5) * 0.08
+        });
+        bx += w + 30 + rng() * 36;
+      } else {
+        const radius = 30 + rng() * 20;
+        props.push({
+          type: 'tree', x: bx + 18, y: edgeY + 78 + rng() * 32, radius,
+          seed: Math.floor(rng() * 9999),
+          shade: rng()
+        });
+        bx += 74 + rng() * 46;
+      }
+    }
+    return props;
+  }
+
+  // Actor factory helpers (all coordinates in world pixels, velocities in px/s)
+  let _nextActorId = 1;
+  function makePushcart(x, y, angle = 0, produce = 'mixed') {
+    return {
+      id: `C${_nextActorId++}`, kind: 'cart', label: 'Pushcart',
+      x, y, vx: 0, vy: 0, angle,
+      w: 40, h: 22, radius: 16,
+      solid: true, dynamic: false, produce, color: '#d97706'
+    };
+  }
+  function makePothole(x, y, rx = 18, ry = 13, severity = 0.85, puddle = false, seed = 1) {
+    return {
+      id: `H${_nextActorId++}`, kind: 'pothole', label: 'Pothole',
+      x, y, vx: 0, vy: 0, angle: (seed % 7) * 0.4,
+      w: rx * 2, h: ry * 2, rx, ry, radius: Math.max(rx, ry) * 0.86,
+      severity, puddle, seed, solid: false, dynamic: false
+    };
+  }
+  function makePedestrian(x, y, opts = {}) {
+    const colors = ['#a855f7', '#ec4899', '#38bdf8', '#f97316', '#22c55e', '#facc15'];
+    const shirt = opts.shirt || colors[(_nextActorId) % colors.length];
+    const crossDir = opts.crossDir !== undefined ? opts.crossDir : -1;
+    return {
+      id: `P${_nextActorId++}`, kind: 'pedestrian', label: 'Pedestrian',
+      x, y, vx: 0, vy: 0, angle: opts.angle !== undefined ? opts.angle : Math.PI / 2,
+      w: 14, h: 14, radius: 9.5,
+      solid: true, dynamic: true, shirt,
+      crossDir,                               // -1 = upward, +1 = downward
+      speed: (opts.speed !== undefined ? opts.speed : 1.35) * PPM, // m/s -> px/s
+      triggerX: opts.triggerX !== undefined ? opts.triggerX : 9999,
+      state: opts.started ? 'crossing' : 'waiting',
+      targetY: opts.targetY !== undefined ? opts.targetY : (crossDir === -1 ? 200 : 455),
+      phase: (_nextActorId * 1.3) % 6.28,
+      hesitate: Boolean(opts.hesitate),
+      hesitated: false
+    };
+  }
+  function makeCow(x, y, opts = {}) {
+    return {
+      id: `B${_nextActorId++}`, kind: 'cow', label: 'Stray Cattle',
+      x, y, vx: 0, vy: 0, angle: opts.angle !== undefined ? opts.angle : -0.25,
+      w: 36, h: 16, radius: 14,
+      solid: true, dynamic: true,
+      spots: opts.spots !== undefined ? opts.spots : ((_nextActorId % 2) === 0),
+      fur: opts.fur || ((_nextActorId % 3 === 0) ? '#d6c7b2' : '#e7e2d9'),
+      behavior: opts.behavior || 'block_then_yield',
+      targetX: opts.targetX !== undefined ? opts.targetX : x + 16,
+      targetY: opts.targetY !== undefined ? opts.targetY : (y < 330 ? 255 : 405),
+      retreatY: opts.retreatY !== undefined ? opts.retreatY : (y < 330 ? 245 : 412),
+      waitTimer: 0,
+      maxWait: opts.maxWait !== undefined ? opts.maxWait : 2.8, // seconds before gently ambling aside
+      nudgeReaction: 0,
+      phase: (_nextActorId * 0.9) % 6.28,
+      movedAside: false
+    };
+  }
+  function makeAuto(x, y, opts = {}) {
+    const ivx = opts.vx !== undefined ? opts.vx : -2.8;
+    return {
+      id: `A${_nextActorId++}`, kind: 'auto', label: 'Auto-Rickshaw',
+      x, y, vx: ivx * PPM, vy: 0,
+      angle: ivx >= 0 ? 0 : Math.PI,
+      w: 44, h: 22, radius: 16,
+      solid: true, dynamic: true,
+      baseY: y,
+      baseVx: ivx * PPM,
+      weaveAmp: opts.weaveAmp !== undefined ? opts.weaveAmp : 24,
+      weaveFreq: opts.weaveFreq !== undefined ? opts.weaveFreq : 0.95,
+      weavePhase: opts.weavePhase !== undefined ? opts.weavePhase : 0,
+      behavior: opts.behavior || 'weave',
+      mergeDir: opts.mergeDir !== undefined ? opts.mergeDir : 0,
+      triggerX: opts.triggerX !== undefined ? opts.triggerX : -999,
+      started: opts.started !== undefined ? opts.started : true,
+      turnTo: opts.turnTo || 'right',
+      turnAngleTarget: opts.turnAngleTarget !== undefined ? opts.turnAngleTarget : 0
+    };
+  }
+  function makeVehicle(x, y, opts = {}) {
+    const isScooter = opts.kind === 'scooter';
+    return {
+      id: (isScooter ? 'S' : 'V') + (_nextActorId++),
+      kind: isScooter ? 'scooter' : 'car',
+      label: isScooter ? 'Two-Wheeler' : 'Merging Car',
+      x, y,
+      vx: (opts.vx !== undefined ? opts.vx : 0) * PPM,
+      vy: (opts.vy !== undefined ? opts.vy : 0) * PPM,
+      angle: opts.angle !== undefined ? opts.angle : 0,
+      w: isScooter ? 30 : 66,
+      h: isScooter ? 12 : 29,
+      radius: isScooter ? 10 : 21,
+      solid: true, dynamic: true,
+      color: opts.color || (isScooter ? '#38bdf8' : '#cbd5e1'),
+      behavior: opts.behavior || 'cruise',
+      mergeDir: opts.mergeDir !== undefined ? opts.mergeDir : 0,
+      turnTo: opts.turnTo || 'right',
+      targetLaneY: opts.targetLaneY !== undefined ? opts.targetLaneY : 300,
+      mergeSpeed: (opts.mergeSpeed !== undefined ? opts.mergeSpeed : 4.2) * PPM,
+      triggerX: opts.triggerX !== undefined ? opts.triggerX : -999,
+      started: opts.started !== undefined ? opts.started : true,
+      turned: false
+    };
+  }
+
+  // Spawn exact actors for each (Scene × Scenario) combination
+  function buildScenarioActors(sceneId, scenarioId) {
+    _nextActorId = 1;
+    const actors = [];
+    const isMarket = sceneId === 'market';
+
+    if (isMarket) {
+      // Base narrow market road props: parked pushcarts + mild potholes
+      actors.push(makePushcart(265, 250, 0.05, 'veg'));
+      actors.push(makePushcart(495, 412, -0.04, 'fruit'));
+      actors.push(makePushcart(765, 248, 0.02, 'chai'));
+      actors.push(makePushcart(980, 413, 0.06, 'veg'));
+      actors.push(makePothole(355, 345, 20, 14, 0.8, true, 11));
+      actors.push(makePothole(680, 292, 18, 13, 0.75, false, 23));
+      actors.push(makePothole(910, 355, 21, 14, 0.9, true, 37));
+
+      if (scenarioId === 'jaywalking') {
+        // Sudden pedestrians crossing from behind pushcarts
+        actors.push(makePedestrian(325, 260, { crossDir: 1, triggerX: 110, speed: 1.55, targetY: 430, shirt: '#f472b6' }));
+        actors.push(makePedestrian(540, 412, { crossDir: -1, triggerX: 255, speed: 1.45, targetY: 226, shirt: '#a78bfa' }));
+        actors.push(makePedestrian(566, 424, { crossDir: -1, triggerX: 265, speed: 1.32, targetY: 226, shirt: '#facc15', hesitate: true }));
+        actors.push(makePedestrian(830, 252, { crossDir: 1, triggerX: 540, speed: 1.5, targetY: 432, shirt: '#38bdf8' }));
+        actors.push(makeAuto(1120, 382, { vx: -3.2, weaveAmp: 12, weaveFreq: 0.7 }));
+      } else if (scenarioId === 'cattle') {
+        // Stray cattle meandering/pausing directly across the narrow market road
+        actors.push(makeCow(455, 316, { behavior: 'block_then_yield', retreatY: 392, maxWait: 2.3, angle: 0.35, spots: true }));
+        actors.push(makeCow(825, 344, { behavior: 'amble_slow', retreatY: 406, maxWait: 2.1, angle: 2.75, fur: '#c8b8a2', spots: false }));
+        actors.push(makePedestrian(625, 405, { crossDir: -1, triggerX: 390, speed: 1.3, targetY: 235, shirt: '#fb923c' }));
+        actors.push(makeVehicle(1080, 376, { kind: 'scooter', vx: -3.5, color: '#f97316' }));
+      } else if (scenarioId === 'autorickshaw') {
+        // Weaving auto-rickshaws cutting laterally through the unstructured road
+        actors.push(makeAuto(920, 362, { vx: -3.4, weaveAmp: 38, weaveFreq: 1.2, weavePhase: 0.2 }));
+        actors.push(makeAuto(365, 312, { vx: 2.2, weaveAmp: 30, weaveFreq: 0.95, weavePhase: 1.5 }));
+        actors.push(makeAuto(1160, 376, { vx: -3.8, weaveAmp: 34, weaveFreq: 1.05, weavePhase: 2.8 }));
+        actors.push(makePedestrian(640, 250, { crossDir: 1, triggerX: 430, speed: 1.35, targetY: 425, shirt: '#22c55e' }));
+      } else if (scenarioId === 'chicane') {
+        // Dense pothole clusters + encroaching market carts creating a narrow slalom
+        actors.push(makePushcart(365, 408, -0.05, 'fruit'));
+        actors.push(makePushcart(605, 256, 0.04, 'veg'));
+        actors.push(makePushcart(865, 255, -0.03, 'chai'));
+        actors.push(makePothole(295, 310, 22, 16, 1.0, true, 41));
+        actors.push(makePothole(435, 342, 24, 17, 1.0, true, 53));
+        actors.push(makePothole(545, 386, 22, 15, 0.95, false, 61));
+        actors.push(makePothole(695, 344, 22, 15, 1.0, true, 73));
+        actors.push(makePothole(775, 378, 20, 14, 0.9, false, 89));
+        actors.push(makePothole(960, 310, 22, 15, 0.95, true, 97));
+        actors.push(makeAuto(1070, 374, { vx: -2.6, weaveAmp: 16, weaveFreq: 0.7 }));
+      } else if (scenarioId === 'tmerge') {
+        // Sudden side-gap cross-rush in market corridor: scooters, auto, cattle & pedestrian
+        actors.push(makeVehicle(605, 422, { kind: 'scooter', behavior: 'merge_bottom', triggerX: 250, started: false, turnTo: 'left', targetLaneY: 368, mergeSpeed: 3.5, angle: -Math.PI / 2, color: '#22d3ee' }));
+        actors.push(makeAuto(850, 242, { vx: 0, behavior: 'merge_top', triggerX: 520, started: false, turnTo: 'left', weaveAmp: 0, weaveFreq: 0, angle: Math.PI / 2 }));
+        actors.push(makeVehicle(1140, 372, { kind: 'car', vx: -3.4, color: '#94a3b8' }));
+        actors.push(makePedestrian(445, 414, { crossDir: -1, triggerX: 210, speed: 1.5, targetY: 230, shirt: '#ec4899' }));
+        actors.push(makeCow(995, 292, { behavior: 'block_then_yield', retreatY: 252, maxWait: 1.8, angle: 0.1 }));
+      }
+    } else {
+      // Scene 2: Informal T-Junction (bottom main branch x=640, top alley x=885)
+      actors.push(makePushcart(280, 222, 0.04, 'chai'));
+      actors.push(makePushcart(470, 405, -0.04, 'fruit'));
+      actors.push(makePushcart(1035, 222, 0.03, 'veg'));
+      actors.push(makePothole(335, 325, 20, 14, 0.85, true, 15));
+      actors.push(makePothole(595, 345, 22, 16, 0.9, true, 29));
+      actors.push(makePothole(745, 275, 20, 14, 0.8, false, 47));
+
+      if (scenarioId === 'jaywalking') {
+        actors.push(makePedestrian(395, 408, { crossDir: -1, triggerX: 165, speed: 1.45, targetY: 196, shirt: '#a855f7' }));
+        actors.push(makePedestrian(625, 438, { crossDir: -1, triggerX: 350, speed: 1.55, targetY: 198, shirt: '#f43f5e' }));
+        actors.push(makePedestrian(658, 452, { crossDir: -1, triggerX: 365, speed: 1.4, targetY: 198, shirt: '#facc15', hesitate: true }));
+        actors.push(makePedestrian(880, 198, { crossDir: 1, triggerX: 600, speed: 1.5, targetY: 424, shirt: '#38bdf8' }));
+        actors.push(makeVehicle(640, 560, { kind: 'scooter', behavior: 'merge_bottom', triggerX: 290, started: false, turnTo: 'right', targetLaneY: 345, mergeSpeed: 4.0, angle: -Math.PI / 2, color: '#f97316' }));
+      } else if (scenarioId === 'cattle') {
+        actors.push(makeCow(585, 315, { behavior: 'block_then_yield', retreatY: 230, maxWait: 2.3, angle: -0.25, spots: true }));
+        actors.push(makeCow(720, 392, { behavior: 'amble_slow', retreatY: 416, maxWait: 2.0, angle: 2.6, fur: '#cbb9a4', spots: false }));
+        actors.push(makeVehicle(640, 565, { kind: 'car', behavior: 'merge_bottom', triggerX: 260, started: false, turnTo: 'left', targetLaneY: 368, mergeSpeed: 3.4, angle: -Math.PI / 2, color: '#cbd5e1' }));
+        actors.push(makeVehicle(885, 92, { kind: 'scooter', behavior: 'merge_top', triggerX: 520, started: false, turnTo: 'right', targetLaneY: 345, mergeSpeed: 3.8, angle: Math.PI / 2, color: '#22d3ee' }));
+      } else if (scenarioId === 'autorickshaw') {
+        actors.push(makeAuto(640, 540, { vx: 0, behavior: 'merge_bottom', triggerX: 230, started: false, turnTo: 'left', angle: -Math.PI / 2, weaveAmp: 22, weaveFreq: 0.9 }));
+        actors.push(makeAuto(985, 362, { vx: -3.5, weaveAmp: 36, weaveFreq: 1.15, weavePhase: 0.6 }));
+        actors.push(makeAuto(340, 330, { vx: 2.5, weaveAmp: 28, weaveFreq: 1.0, weavePhase: 2.1 }));
+        actors.push(makeVehicle(885, 90, { kind: 'scooter', behavior: 'merge_top', triggerX: 520, started: false, turnTo: 'left', targetLaneY: 368, mergeSpeed: 3.9, angle: Math.PI / 2, color: '#facc15' }));
+      } else if (scenarioId === 'chicane') {
+        // Heavy pothole cluster right through the informal junction mouth
+        actors.push(makePothole(245, 290, 22, 15, 0.95, true, 5));
+        actors.push(makePothole(415, 338, 24, 17, 1.0, true, 19));
+        actors.push(makePothole(548, 286, 22, 16, 1.0, false, 31));
+        actors.push(makePothole(658, 364, 24, 17, 1.0, true, 43));
+        actors.push(makePothole(775, 326, 22, 15, 0.95, true, 59));
+        actors.push(makePothole(915, 282, 22, 15, 0.9, false, 71));
+        actors.push(makePothole(1025, 355, 23, 16, 1.0, true, 83));
+        actors.push(makePushcart(520, 224, 0.05, 'veg'));
+        actors.push(makePushcart(805, 404, -0.05, 'chai'));
+        actors.push(makeVehicle(640, 560, { kind: 'scooter', behavior: 'merge_bottom', triggerX: 300, started: false, turnTo: 'right', targetLaneY: 345, mergeSpeed: 3.8, angle: -Math.PI / 2, color: '#38bdf8' }));
+      } else if (scenarioId === 'tmerge') {
+        // Intense unsignalized T-junction merge rush from bottom AND top simultaneously
+        actors.push(makeVehicle(618, 555, { kind: 'car', behavior: 'merge_bottom', triggerX: 165, started: false, turnTo: 'right', targetLaneY: 348, mergeSpeed: 4.0, angle: -Math.PI / 2, color: '#e2e8f0' }));
+        actors.push(makeAuto(664, 595, { vx: 0, behavior: 'merge_bottom', triggerX: 280, started: false, turnTo: 'left', angle: -Math.PI / 2, weaveAmp: 12, weaveFreq: 0.7 }));
+        actors.push(makeVehicle(885, 86, { kind: 'car', behavior: 'merge_top', triggerX: 430, started: false, turnTo: 'left', targetLaneY: 370, mergeSpeed: 3.8, angle: Math.PI / 2, color: '#fca5a5' }));
+        actors.push(makeVehicle(862, 145, { kind: 'scooter', behavior: 'merge_top', triggerX: 320, started: false, turnTo: 'right', targetLaneY: 356, mergeSpeed: 4.1, angle: Math.PI / 2, color: '#22d3ee' }));
+        actors.push(makeCow(995, 326, { behavior: 'block_then_yield', retreatY: 392, maxWait: 2.0, angle: 2.9, spots: true }));
+      }
+    }
+    return actors;
+  }
+
+  /* =========================================================================
+     SECTION 3: EGO VEHICLE — KINEMATIC BICYCLE-MODEL PHYSICS
+     ========================================================================= */
+  function createEgo(road) {
+    return {
+      x: road.startX,
+      y: road.startY,
+      heading: 0,            // radians (0 = facing right toward Goal)
+      speed: 0,              // m/s
+      steerAngle: 0,         // radians (+ = turning right / clockwise on canvas)
+      targetSteer: 0,
+      accel: 0,              // m/s^2
+      prevAccel: 0,
+      yawRate: 0,            // rad/s
+      braking: false,
+      blinker: 0,            // -1 left, 0 off, +1 right
+      bounce: 0,             // suspension visual bounce when hitting pothole
+      bounceVel: 0,
+      lidarAngle: 0,
+      hornWave: 0,           // visual horn pulse radius 0..1
+      hornCooldown: 0,
+      trail: []              // recent tire center positions
+    };
+  }
+
+  function stepEgoBicycleModel(ego, targetSpeedMs, targetSteerRad, dt) {
+    // Rate-limited steering actuator
+    const clampedTargetSteer = clamp(targetSteerRad, -EGO_SPEC.maxSteerRad, EGO_SPEC.maxSteerRad);
+    const maxDeltaSteer = EGO_SPEC.maxSteerRate * dt;
+    ego.steerAngle += clamp(clampedTargetSteer - ego.steerAngle, -maxDeltaSteer, maxDeltaSteer);
+
+    // Longitudinal acceleration controller
+    const speedErr = targetSpeedMs - ego.speed;
+    let desiredAccel = speedErr * 2.6;
+    if (desiredAccel > 0) desiredAccel = Math.min(desiredAccel, EGO_SPEC.maxAccel);
+    else desiredAccel = Math.max(desiredAccel, -EGO_SPEC.maxDecel);
+
+    ego.prevAccel = ego.accel;
+    ego.accel = lerp(ego.accel, desiredAccel, clamp(dt * 10, 0, 1));
+    ego.braking = ego.accel < -0.7 || targetSpeedMs < 0.25;
+
+    // Integrate speed
+    ego.speed = clamp(ego.speed + ego.accel * dt, 0, kmh2ms(48));
+
+    // Kinematic bicycle model (rear/center reference)
+    // dtheta/dt = (v / L) * tan(delta)
+    ego.yawRate = (ego.speed / EGO_SPEC.wheelbase) * Math.tan(ego.steerAngle);
+    ego.heading = normAngle(ego.heading + ego.yawRate * dt);
+
+    const ds = ego.speed * PPM * dt;
+    ego.x += Math.cos(ego.heading) * ds;
+    ego.y += Math.sin(ego.heading) * ds;
+
+    // Turn indicator logic based on steering angle
+    const deg = rad2deg(ego.steerAngle);
+    if (deg < -7.5) ego.blinker = -1;
+    else if (deg > 7.5) ego.blinker = 1;
+    else ego.blinker = 0;
+
+    // Spinning roof LiDAR angle
+    ego.lidarAngle = (ego.lidarAngle + dt * 7.5) % (Math.PI * 2);
+
+    // Suspension bounce spring-damper
+    const springF = -48 * ego.bounce - 8 * ego.bounceVel;
+    ego.bounceVel += springF * dt;
+    ego.bounce += ego.bounceVel * dt;
+
+    // Horn pulse fade
+    if (ego.hornWave > 0) ego.hornWave = Math.max(0, ego.hornWave - dt * 1.45);
+    if (ego.hornCooldown > 0) ego.hornCooldown = Math.max(0, ego.hornCooldown - dt);
+
+    // Record faint tire trail
+    if (ego.speed > 0.3) {
+      const last = ego.trail[ego.trail.length - 1];
+      if (!last || dist(last.x, last.y, ego.x, ego.y) > 8) {
+        ego.trail.push({ x: ego.x, y: ego.y, h: ego.heading });
+        if (ego.trail.length > 60) ego.trail.shift();
+      }
+    }
+  }
+
+  // Helper: world coordinates of the 3-circle Ego footprint
+  function getEgoFootprintCircles(x, y, heading) {
+    const ch = Math.cos(heading), sh = Math.sin(heading);
+    return EGO_SPEC.circleOffsets.map((off) => ({
+      x: x + ch * off * PPM,
+      y: y + sh * off * PPM,
+      r: EGO_SPEC.circleRadius * PPM
+    }));
+  }
+
+  /* =========================================================================
+     SECTION 4: DYNAMIC TRAFFIC AGENTS (Authentic Unstructured Indian Traffic)
+     ========================================================================= */
+  function updateActors(actors, ego, road, simTime, dt) {
+    for (const a of actors) {
+      if (!a.dynamic) continue;
+
+      if (a.kind === 'pedestrian') {
+        a.phase += dt * (a.state === 'crossing' ? 8.5 : 1.5);
+        if (a.state === 'waiting' && ego.x >= a.triggerX) {
+          a.state = 'crossing';
+        }
+        if (a.state === 'crossing') {
+          const dEgo = dist(a.x, a.y, ego.x, ego.y);
+          // Natural human self-preservation: don't walk blindly into the side of a car body
+          const nextY = a.y + a.crossDir * a.speed * dt * 6;
+          if (dEgo < 46 && Math.abs(a.x - ego.x) < 42 && Math.abs(nextY - ego.y) < Math.abs(a.y - ego.y)) {
+            a.vx = 0; a.vy = 0;
+            continue;
+          }
+          // Slight natural hesitation if ego is very close and braking
+          if (a.hesitate && !a.hesitated && dEgo < 115 && ego.x < a.x) {
+            a.vx = 0; a.vy = 0;
+            a.hesitated = true;
+            a.state = 'hesitating';
+            a.hesTimer = 0.55;
+            continue;
+          }
+          const dir = a.crossDir;
+          a.vy = dir * a.speed;
+          a.vx = Math.sin(simTime * 1.4 + a.phase * 0.2) * 3.5;
+          a.y += a.vy * dt;
+          a.x += a.vx * dt;
+          a.angle = Math.atan2(a.vy, a.vx);
+          if ((dir < 0 && a.y <= a.targetY) || (dir > 0 && a.y >= a.targetY)) {
+            a.state = 'done';
+            a.vx = 0; a.vy = 0;
+          }
+        } else if (a.state === 'hesitating') {
+          a.hesTimer -= dt;
+          if (a.hesTimer <= 0) a.state = 'crossing';
+        }
+      }
+
+      else if (a.kind === 'cow') {
+        a.phase += dt * 2.2;
+        const dEgo = dist(a.x, a.y, ego.x, ego.y);
+        const egoFacingCow = (a.x > ego.x - 10) && dEgo < 210;
+
+        if (!a.movedAside) {
+          if (egoFacingCow && (ego.speed < 2.1 || ego.hornWave > 0.1)) {
+            a.waitTimer += dt * (ego.hornWave > 0.25 ? 2.4 : 1.0);
+          }
+          if (a.waitTimer >= a.maxWait || (a.behavior === 'amble_slow' && ego.x > a.x - 240)) {
+            // Amble gently off toward the shoulder to clear corridor
+            const dy = a.retreatY - a.y;
+            if (Math.abs(dy) > 4) {
+              const stepSpd = (a.behavior === 'amble_slow' ? 1.1 : 1.55) * PPM;
+              a.vy = Math.sign(dy) * stepSpd;
+              a.vx = 0.32 * PPM * (a.retreatY < 330 ? -1 : 1);
+              a.x += a.vx * dt;
+              a.y += a.vy * dt;
+              a.angle = Math.atan2(a.vy, a.vx);
+            } else {
+              a.vx = 0; a.vy = 0;
+              a.movedAside = true;
+            }
+          } else {
+            // Slight idle sway on the spot
+            a.vx = 0; a.vy = Math.sin(a.phase * 0.7) * 2.2;
+            a.y += a.vy * dt;
+          }
+        } else {
+          a.vx = 0; a.vy = 0;
+        }
+      }
+
+      else if (a.kind === 'auto') {
+        if (a.behavior === 'merge_bottom' || a.behavior === 'merge_top') {
+          if (!a.started && ego.x >= a.triggerX) a.started = true;
+          if (!a.started) { a.vx = 0; a.vy = 0; continue; }
+          const isBot = a.behavior === 'merge_bottom';
+          const targetLaneY = isBot ? (a.turnTo === 'left' ? 372 : 345) : (a.turnTo === 'left' ? 368 : 352);
+          const nearMerge = isBot ? (a.y <= targetLaneY + 26) : (a.y >= targetLaneY - 26);
+          if (!nearMerge) {
+            const spd = 3.2 * PPM;
+            a.vx = 0;
+            a.vy = isBot ? -spd : spd;
+            a.angle = isBot ? -Math.PI / 2 : Math.PI / 2;
+          } else {
+            const dirX = a.turnTo === 'left' ? -1 : 1;
+            let spd = 3.8 * PPM;
+            // Basic human-driver awareness: slow/nudge rather than ramming a stopped Ego car
+            const dEgo = dist(a.x, a.y, ego.x, ego.y);
+            let nudgeY = 0;
+            if (dEgo < 115 && (dirX * (ego.x - a.x) > -10) && Math.abs(ego.y - a.y) < 48) {
+              nudgeY = (a.y >= ego.y ? 1 : -1) * 44;
+              if (dEgo < 76) spd *= 0.25;
+            }
+            a.vx = dirX * spd;
+            a.vy = (targetLaneY + nudgeY - a.y) * 2.4;
+            a.angle = Math.atan2(a.vy, a.vx);
+          }
+          a.x += a.vx * dt;
+          a.y += a.vy * dt;
+        } else {
+          // Weaving auto-rickshaw along the unstructured market corridor
+          const top = road.topY(a.x) + 34;
+          const bot = road.botY(a.x) - 34;
+          let desiredY = clamp(
+            a.baseY + Math.sin(simTime * a.weaveFreq + a.weavePhase) * a.weaveAmp,
+            top, bot
+          );
+          let curVx = a.baseVx;
+          // Basic cooperative dodge so NPCs don't ghost straight through a stopped/passing Ego car
+          const dEgo = dist(a.x, a.y, ego.x, ego.y);
+          if (dEgo < 130 && Math.abs(desiredY - ego.y) < 54 && Math.abs(a.x - ego.x) < 118) {
+            const escapeDir = (a.y >= ego.y) ? 1 : -1;
+            desiredY = clamp(ego.y + escapeDir * 64, top, bot);
+            const approaching = (curVx < 0 && a.x > ego.x - 8) || (curVx > 0 && a.x < ego.x + 8);
+            if (approaching && dEgo < 76 && Math.abs(a.y - ego.y) < 42) curVx *= 0.16;
+          }
+          a.vy = (desiredY - a.y) * 2.8;
+          a.vx = curVx;
+          a.x += a.vx * dt;
+          a.y += a.vy * dt;
+          if (Math.hypot(a.vx, a.vy) > 4) a.angle = Math.atan2(a.vy, a.vx);
+          // Wrap gently only if far off-screen to keep live canvas lively
+          if (a.x < -80 && a.baseVx < 0) a.x = WORLD_W + 90;
+          if (a.x > WORLD_W + 90 && a.baseVx > 0) a.x = -70;
+        }
+      }
+
+      else if (a.kind === 'car' || a.kind === 'scooter') {
+        if (a.behavior === 'merge_bottom' || a.behavior === 'merge_top') {
+          if (!a.started && ego.x >= a.triggerX) a.started = true;
+          if (!a.started) { continue; }
+          const isBot = a.behavior === 'merge_bottom';
+          const nearTurn = isBot ? (a.y <= a.targetLaneY + 32) : (a.y >= a.targetLaneY - 32);
+          const dEgo = dist(a.x, a.y, ego.x, ego.y);
+          if (!a.turned && !nearTurn) {
+            const yieldMult = (dEgo < 92 && Math.abs(a.x - ego.x) < 56) ? 0.15 : 1.0;
+            a.vx = 0;
+            a.vy = (isBot ? -a.mergeSpeed : a.mergeSpeed) * yieldMult;
+            a.angle = isBot ? -Math.PI / 2 : Math.PI / 2;
+          } else {
+            a.turned = true;
+            const dirX = a.turnTo === 'left' ? -1 : 1;
+            let spd = a.mergeSpeed * 1.15;
+            let nudgeY = 0;
+            if (dEgo < 115 && (dirX * (ego.x - a.x) > -10) && Math.abs(ego.y - a.y) < 50) {
+              nudgeY = (a.y >= ego.y ? 1 : -1) * 44;
+              if (dEgo < 76 && Math.abs(a.y - ego.y) < 38) spd *= 0.15;
+            }
+            const tgtVx = dirX * spd;
+            const tgtVy = (a.targetLaneY + nudgeY - a.y) * 2.6;
+            a.vx = lerp(a.vx, tgtVx, clamp(dt * 4.5, 0, 1));
+            a.vy = lerp(a.vy, tgtVy, clamp(dt * 4.5, 0, 1));
+            if (Math.hypot(a.vx, a.vy) > 4) a.angle = Math.atan2(a.vy, a.vx);
+          }
+          a.x += a.vx * dt;
+          a.y += a.vy * dt;
+        } else {
+          // Oncoming cruise vehicle also slows/nudges slightly around a stopped Ego car
+          const dirX = a.vx >= 0 ? 1 : -1;
+          const dEgo = dist(a.x, a.y, ego.x, ego.y);
+          let curVx = a.vx;
+          let curVy = 0;
+          if (dEgo < 120 && (dirX * (ego.x - a.x) > -10) && Math.abs(ego.y - a.y) < 50) {
+            const top = road.topY(a.x) + 34, bot = road.botY(a.x) - 34;
+            const escapeY = clamp(ego.y + (a.y >= ego.y ? 56 : -56), top, bot);
+            curVy = (escapeY - a.y) * 2.6;
+            if (dEgo < 78 && Math.abs(a.y - ego.y) < 40) curVx *= 0.15;
+          }
+          a.x += curVx * dt;
+          a.y += curVy * dt;
+          a.angle = Math.atan2(curVy, curVx || (dirX * 1));
+        }
+      }
+    }
+  }
+
+  /* =========================================================================
+     SECTION 5: MULTI-SENSOR PERCEPTION & KALMAN-FILTER FUSION ENGINE
+     (Camera YOLOv8 + 56-Ray 360° LiDAR + Doppler Radar + CV Kalman Tracker)
+     ========================================================================= */
+  const LIDAR_RAYS = 56;                // 48-60 rays radiating 360°
+  const CAM_FOV_HALF_RAD = deg2rad(35); // ~70° total forward FOV
+
+  // Lightweight persistent 2D Constant-Velocity Kalman Tracker
+  function createFusionTracker() {
+    return new Map();
+  }
+
+  function runPerception(ego, actors, props, road, weatherKey, sensorFlags, tracker, dt = FIXED_DT) {
+    const flags = sensorFlags || { camera: true, lidar: true, radar: true, fusion: true };
+    const weather = WEATHER_PRESETS[weatherKey] || WEATHER_PRESETS.clear;
+    const maxLidarPx = weather.lidarRange * PPM;
+    const maxCamPx = weather.camRangePx;
+    const maxRadarPx = weather.radarRangePx;
+    const rays = [];
+    let hitCount = 0;
+
+    // 1) 360° LiDAR Laser Rangefinder (56 rays, exact surface hits on obstacles & road edges)
+    if (flags.lidar) {
+      for (let i = 0; i < LIDAR_RAYS; i++) {
+        const a = ego.heading + (i / LIDAR_RAYS) * Math.PI * 2;
+        const dx = Math.cos(a), dy = Math.sin(a);
+        let bestDist = maxLidarPx;
+        let hitType = 'none';
+
+        // Exact ray-circle intersection against physical obstacles (potholes are flat depressions)
+        for (const act of actors) {
+          if (act.kind === 'pothole') continue;
+          const ox = act.x - ego.x;
+          const oy = act.y - ego.y;
+          const proj = ox * dx + oy * dy;
+          if (proj < 0 || proj > bestDist) continue;
+          const perpSq = ox * ox + oy * oy - proj * proj;
+          const r = act.radius * 0.94;
+          if (perpSq <= r * r) {
+            const hitD = Math.max(10, proj - Math.sqrt(r * r - perpSq));
+            if (hitD < bestDist) {
+              bestDist = hitD;
+              hitType = act.kind;
+            }
+          }
+        }
+
+        // Ray-march road asphalt boundary with fine refinement
+        for (let d = 24; d < bestDist; d += 10) {
+          const px = ego.x + dx * d;
+          const py = ego.y + dy * d;
+          if (px < 0 || px > WORLD_W || py < 0 || py > WORLD_H || !road.isInsideAsphalt(px, py)) {
+            // Refine hit point to exact surface edge
+            let lo = Math.max(18, d - 10), hi = d;
+            for (let k = 0; k < 3; k++) {
+              const mid = (lo + hi) * 0.5;
+              const mx = ego.x + dx * mid, my = ego.y + dy * mid;
+              if (mx < 0 || mx > WORLD_W || my < 0 || my > WORLD_H || !road.isInsideAsphalt(mx, my)) hi = mid;
+              else lo = mid;
+            }
+            bestDist = hi;
+            hitType = 'edge';
+            break;
+          }
+        }
+
+        if (hitType !== 'none') hitCount++;
+        rays.push({
+          angle: a,
+          dist: bestDist,
+          hx: ego.x + dx * bestDist,
+          hy: ego.y + dy * bestDist,
+          hitType
+        });
+      }
+    }
+
+    // 2) Per-sensor detections + Simulated YOLOv8 + Doppler Radar + Kalman Fusion
+    const camDetections = [];
+    const radarTracks = [];
+    const tracks = [];
+    const counts = { pedestrian: 0, cow: 0, auto: 0, vehicle: 0, cart: 0, pothole: 0 };
+    const seenIds = new Set();
+    let occludedCount = 0;
+    let confSum = 0;
+    let multiCount = 0;
+    let singleCount = 0;
+    let nearestThreat = null;
+
+    // Predict step for existing Kalman tracks
+    if (tracker) {
+      for (const [id, kt] of tracker.entries()) {
+        kt.x += kt.vx * dt;
+        kt.y += kt.vy * dt;
+        kt.P = Math.min(4.0, kt.P + 0.14 * dt);
+        kt.Pv = Math.min(4.0, kt.Pv + 0.22 * dt);
+        kt.age++;
+      }
+    }
+
+    const noiseScale = weather.noise;
+    const seedWave = (idNum) => Math.sin(idNum * 12.9898 + (ego.lidarAngle * 3.1)) * 0.5;
+
+    for (const act of actors) {
+      const dPx = dist(ego.x, ego.y, act.x, act.y);
+      const dM = dPx / PPM;
+      const relAngle = normAngle(Math.atan2(act.y - ego.y, act.x - ego.x) - ego.heading);
+      const actSpeedMs = Math.hypot(act.vx, act.vy) / PPM;
+      const idNum = parseInt(String(act.id).replace(/\D/g, ''), 10) || 1;
+      const meta = YOLO_CLASS_META[act.kind] || { name: act.label.toUpperCase(), baseConf: 0.9, color: '#38bdf8' };
+
+      // Check Camera FOV (~70°, ~220px clear)
+      const camEligible = flags.camera && Math.abs(relAngle) <= CAM_FOV_HALF_RAD && dPx <= maxCamPx;
+      // Check 360° LiDAR (solid 3D obstacles only; flat potholes invisible to long-range LiDAR)
+      const lidEligible = flags.lidar && act.kind !== 'pothole' && dPx <= maxLidarPx;
+      // Check Radar (Doppler velocity tracking for moving/metallic objects within range)
+      const radEligible = flags.radar && dPx <= maxRadarPx && (act.dynamic && (actSpeedMs >= 0.15 || act.kind === 'auto' || act.kind === 'car' || act.kind === 'scooter' || act.kind === 'cow' || act.kind === 'pedestrian'));
+
+      if (!camEligible && !lidEligible && !radEligible) {
+        if (dM < 22) occludedCount++;
+        continue;
+      }
+
+      // Simple line-of-sight occlusion check against closer solid pushcarts
+      let occluded = false;
+      if (act.kind === 'pedestrian' || act.kind === 'cow' || act.kind === 'scooter') {
+        for (const blk of actors) {
+          if (blk === act || blk.kind !== 'cart') continue;
+          const db = dist(ego.x, ego.y, blk.x, blk.y);
+          if (db + 10 >= dPx) continue;
+          const angDiff = Math.abs(normAngle(Math.atan2(blk.y - ego.y, blk.x - ego.x) - Math.atan2(act.y - ego.y, act.x - ego.x)));
+          if (angDiff < Math.atan2(blk.radius * 0.85, db)) {
+            occluded = true;
+            break;
+          }
+        }
+      }
+      if (occluded) { occludedCount++; continue; }
+
+      // Active sensor list for this object
+      const activeSensors = [];
+      if (camEligible) activeSensors.push('CAM');
+      if (lidEligible) activeSensors.push('LID');
+      if (radEligible && (actSpeedMs >= 0.12 || act.kind === 'auto' || act.kind === 'car' || act.kind === 'scooter')) {
+        activeSensors.push('RAD');
+      }
+      if (activeSensors.length === 0) continue;
+
+      // Simulated YOLOv8 confidence score (realistic per-class score around 86-96% in Clear daylight)
+      const distPenalty = clamp((dM - 4) / 140, 0, 0.08);
+      const weatherPenalty = (weatherKey === 'clear' ? 0 : weatherKey === 'dusk' ? 0.05 : 0.08);
+      const jitter = Math.sin(idNum * 7.3 + Math.floor(ego.lidarAngle * 1.4)) * 0.015;
+      const yoloConf = clamp(meta.baseConf - distPenalty - weatherPenalty + jitter, 0.65, 0.99);
+
+      if (camEligible) {
+        camDetections.push({
+          id: act.id,
+          kind: act.kind,
+          yoloLabel: meta.name,
+          color: meta.color,
+          x: act.x, y: act.y,
+          w: act.w, h: act.h,
+          radius: act.radius,
+          angle: act.angle,
+          conf: yoloConf,
+          distM: dM
+        });
+      }
+
+      if (radEligible && actSpeedMs >= 0.12) {
+        radarTracks.push({
+          id: act.id,
+          kind: act.kind,
+          x: act.x, y: act.y,
+          vx: act.vx, vy: act.vy,
+          speedMs: actSpeedMs,
+          heading: Math.atan2(act.vy, act.vx),
+          distM: dM
+        });
+      }
+
+      // 2D Kalman-Filter Style State Fusion Update
+      let fx = act.x, fy = act.y, fvx = act.vx, fvy = act.vy, covP = 0.25;
+      if (tracker && flags.fusion) {
+        let kt = tracker.get(act.id);
+        if (!kt) {
+          kt = { x: act.x, y: act.y, vx: act.vx, vy: act.vy, P: 0.45, Pv: 0.55, age: 0 };
+          tracker.set(act.id, kt);
+        }
+        // Position measurement precision depends on which sensors see it
+        const measNoisePx = noiseScale * 18;
+        const Rpos = lidEligible ? 0.06 : (camEligible ? 0.18 : 0.34);
+        const Kpos = kt.P / (kt.P + Rpos);
+        const mx = act.x + seedWave(idNum) * measNoisePx;
+        const my = act.y + seedWave(idNum + 5) * measNoisePx;
+        kt.x += Kpos * (mx - kt.x);
+        kt.y += Kpos * (my - kt.y);
+        kt.P = Math.max(0.03, (1 - Kpos) * kt.P);
+
+        // Velocity measurement precision boosted massively by Doppler Radar
+        const Rvel = radEligible ? 0.08 : (camEligible ? 0.32 : 0.45);
+        const Kvel = kt.Pv / (kt.Pv + Rvel);
+        kt.vx += Kvel * (act.vx - kt.vx);
+        kt.vy += Kvel * (act.vy - kt.vy);
+        kt.Pv = Math.max(0.04, (1 - Kvel) * kt.Pv);
+        kt.age = 0;
+
+        fx = kt.x; fy = kt.y; fvx = kt.vx; fvy = kt.vy; covP = kt.P;
+        seenIds.add(act.id);
+      }
+
+      // Fused confidence increases with multi-sensor agreement
+      const sensorCount = activeSensors.length;
+      const fusedConf = clamp(
+        (camEligible ? yoloConf : meta.baseConf - 0.08 - weatherPenalty) +
+        (sensorCount === 3 ? 0.045 : sensorCount === 2 ? 0.025 : -0.025),
+        0.58, 0.99
+      );
+      const isMulti = sensorCount >= 2;
+      if (isMulti) multiCount++; else singleCount++;
+      confSum += fusedConf;
+
+      const fusedSpeedMs = Math.hypot(fvx, fvy) / PPM;
+      const fusedDistM = dist(ego.x, ego.y, fx, fy) / PPM;
+      const clearM = Math.max(0, (dist(ego.x, ego.y, fx, fy) - act.radius) / PPM - EGO_SPEC.circleRadius);
+
+      tracks.push({
+        id: act.id,
+        kind: act.kind,
+        label: act.label,
+        yoloLabel: meta.name,
+        color: meta.color,
+        x: fx, y: fy, vx: fvx, vy: fvy,
+        angle: act.angle,
+        radius: act.radius,
+        w: act.w, h: act.h,
+        distM: fusedDistM,
+        speedMs: fusedSpeedMs,
+        clearM,
+        conf: fusedConf,
+        covP,
+        sensors: activeSensors,
+        sensorsText: activeSensors.join('+'),
+        isMulti,
+        inCamFov: camEligible,
+        inLidar: lidEligible,
+        inRadar: activeSensors.includes('RAD')
+      });
+
+      if (act.kind === 'pedestrian') counts.pedestrian++;
+      else if (act.kind === 'cow') counts.cow++;
+      else if (act.kind === 'auto') counts.auto++;
+      else if (act.kind === 'car' || act.kind === 'scooter') counts.vehicle++;
+      else if (act.kind === 'cart') counts.cart++;
+      else if (act.kind === 'pothole') counts.pothole++;
+
+      if (act.solid && (!nearestThreat || clearM < nearestThreat.clearM)) {
+        nearestThreat = tracks[tracks.length - 1];
+      }
+    }
+
+    // Prune stale Kalman tracks that left sensor range
+    if (tracker) {
+      for (const [id, kt] of tracker.entries()) {
+        if (!seenIds.has(id) && kt.age > 8) tracker.delete(id);
+      }
+    }
+
+    tracks.sort((a, b) => a.distM - b.distM);
+
+    return {
+      rays,
+      hitCount,
+      camDetections,
+      radarTracks,
+      tracks,
+      counts,
+      occludedCount,
+      multiCount,
+      singleCount,
+      meanConf: tracks.length ? (confSum / tracks.length) : 0,
+      nearestThreat,
+      maxCamPx,
+      maxRadarPx
+    };
+  }
+
+  /* =========================================================================
+     SECTION 6: IRREGULAR-TRAJECTORY PREDICTION & POTENTIAL-FIELD PLANNER
+     (2-4s Uncertainty Fans + Real-Time Local Costmap + Closed-Loop Replan)
+     ========================================================================= */
+  function predictAgentTrajectories(actors, road, simTime) {
+    const preds = [];
+    for (const act of actors) {
+      if (!act.dynamic) continue;
+      if (act.kind !== 'cow' && act.kind !== 'pedestrian' && act.kind !== 'auto' && act.kind !== 'car' && act.kind !== 'scooter') continue;
+
+      const spdPx = Math.hypot(act.vx, act.vy);
+      // Prediction horizon & uncertainty profile per Indian traffic agent class
+      const horizonSec =
+        act.kind === 'cow' ? 3.8 :
+        act.kind === 'pedestrian' ? 3.4 :
+        act.kind === 'auto' ? 3.2 :
+        act.kind === 'scooter' ? 2.8 : 2.6;
+
+      // Angular spread (radians): cattle & pedestrians have WIDE irregular uncertainty fans
+      const baseHeading = spdPx > 4 ? Math.atan2(act.vy, act.vx) : act.angle;
+      const samples = 8;
+      const spine = [];
+      const leftEdge = [];
+      const rightEdge = [];
+
+      // Effective travel speed for projecting the fan
+      const projSpdPx =
+        act.kind === 'cow' ? Math.max(spdPx, 16) :        // stray cow can step unexpectedly even when pausing
+        act.kind === 'pedestrian' ? Math.max(spdPx, 13) : // pedestrian can step into road anytime
+        spdPx;
+
+      // Skip totally idle waiting pedestrians far inside shoulder stalls
+      if (act.kind === 'pedestrian' && act.state === 'waiting') continue;
+      if (act.kind === 'cow' && act.movedAside && spdPx < 3) continue;
+      if ((act.kind === 'car' || act.kind === 'scooter' || act.kind === 'auto') && !act.started && act.behavior && act.behavior.startsWith('merge')) continue;
+
+      for (let i = 0; i <= samples; i++) {
+        const u = i / samples;
+        const t = u * horizonSec;
+        let cx = act.x, cy = act.y;
+        let halfW = act.radius * 0.85;
+
+        if (act.kind === 'auto' && act.behavior === 'weave') {
+          // Curving, weaving prediction fan following auto-rickshaw sinusoidal swerve
+          const top = road.topY(act.x + act.baseVx * t) + 32;
+          const bot = road.botY(act.x + act.baseVx * t) - 32;
+          cx = act.x + act.baseVx * t * 0.88;
+          cy = clamp(act.baseY + Math.sin((simTime + t) * act.weaveFreq + act.weavePhase) * act.weaveAmp, top, bot);
+          halfW = act.radius * 0.9 + u * 26;
+        } else if (act.kind === 'cow') {
+          // Wide, irregular bovine uncertainty fan (high lateral uncertainty)
+          const dampT = t * 0.65;
+          const driftAng = baseHeading + Math.sin(t * 1.1 + act.phase) * 0.18;
+          cx = act.x + Math.cos(driftAng) * projSpdPx * dampT;
+          cy = act.y + Math.sin(driftAng) * projSpdPx * dampT;
+          halfW = act.radius * 0.95 + u * 44; // wide irregular uncertainty spread!
+        } else if (act.kind === 'pedestrian') {
+          // Wide erratic crossing uncertainty fan
+          const dampT = t * 0.78;
+          cx = act.x + Math.cos(baseHeading) * projSpdPx * dampT;
+          cy = act.y + Math.sin(baseHeading) * projSpdPx * dampT;
+          halfW = act.radius * 0.9 + u * 34;
+        } else if ((act.kind === 'car' || act.kind === 'scooter' || act.kind === 'auto') && act.behavior && act.behavior.startsWith('merge') && !act.turned) {
+          // Gently curving merge fan turning from side road into main corridor
+          const dirX = act.turnTo === 'left' ? -1 : 1;
+          const isBot = act.behavior === 'merge_bottom';
+          const curve = u * u;
+          cx = act.x + dirX * curve * 68;
+          cy = act.y + (isBot ? -1 : 1) * (projSpdPx * t * (1 - 0.35 * curve));
+          halfW = act.radius * 0.88 + u * 20;
+        } else {
+          cx = act.x + act.vx * t * 0.88;
+          cy = act.y + act.vy * t * 0.88;
+          halfW = act.radius * 0.85 + u * (act.kind === 'scooter' ? 20 : 14);
+        }
+
+        spine.push({ x: cx, y: cy, t, halfW });
+      }
+
+      // Build left/right outer boundary polygon of the uncertainty fan
+      for (let i = 0; i < spine.length; i++) {
+        const cur = spine[i];
+        const prev = spine[Math.max(0, i - 1)];
+        const next = spine[Math.min(spine.length - 1, i + 1)];
+        let tx = next.x - prev.x, ty = next.y - prev.y;
+        const tl = Math.hypot(tx, ty);
+        if (tl < 0.01) { tx = Math.cos(baseHeading); ty = Math.sin(baseHeading); }
+        else { tx /= tl; ty /= tl; }
+        const nx = -ty, ny = tx;
+        leftEdge.push({ x: cur.x + nx * cur.halfW, y: cur.y + ny * cur.halfW });
+        rightEdge.push({ x: cur.x - nx * cur.halfW, y: cur.y - ny * cur.halfW });
+      }
+
+      preds.push({
+        id: act.id,
+        kind: act.kind,
+        horizonSec,
+        irregular: act.kind === 'cow' || act.kind === 'pedestrian' || act.kind === 'auto',
+        spine,
+        leftEdge,
+        rightEdge
+      });
+    }
+    return preds;
+  }
+
+  function computePlan(ego, actors, road, params, simTime) {
+    const goalX = road.goalX, goalY = road.goalY;
+    const lookM = params.lookahead;
+    const lookPx = lookM * PPM;
+    const marginPx = params.safetyMargin * PPM;
+    const assertFactor = params.assertiveness; // 0.5 cautious .. 1.5 assertive
+
+    // Generate irregular trajectory prediction fans for all moving agents (2-4s horizon)
+    const predictions = predictAgentTrajectories(actors, road, simTime);
+    const predMap = new Map();
+    for (const p of predictions) predMap.set(p.id, p);
+
+    // Current local road corridor bounds
+    const egoTop = road.topY(ego.x);
+    const egoBot = road.botY(ego.x);
+    const numCandidates = 17;
+    const candidates = [];
+
+    // Sample candidate smooth paths spanning lateral offsets across the road
+    const targetX = clamp(ego.x + lookPx, ego.x + 80, goalX + 20);
+    const endTop = road.topY(targetX) + 28;
+    const endBot = road.botY(targetX) - 28;
+    const halfSpan = Math.max(40, (endBot - endTop) * 0.5);
+    const centerEnd = (endTop + endBot) * 0.5;
+    const preferredY = ego.x > goalX - 240 ? goalY : (road.centerY - 26); // subtle Indian left-hand bias
+
+    let minObsClearM = 99;
+    let minTtc = 99;
+    let immediateBlockActor = null;
+    let hornTriggerActor = null;
+
+    // Immediate forward clearance & TTC scan against true actors
+    const egoCirclesNow = getEgoFootprintCircles(ego.x, ego.y, ego.heading);
+    for (const act of actors) {
+      if (!act.solid) continue;
+      for (const c of egoCirclesNow) {
+        const clrM = (dist(c.x, c.y, act.x, act.y) - c.r - act.radius) / PPM;
+        if (clrM < minObsClearM) minObsClearM = clrM;
+      }
+      // Forward TTC along Ego heading
+      const relX = act.x - ego.x;
+      const relY = act.y - ego.y;
+      const fwd = relX * Math.cos(ego.heading) + relY * Math.sin(ego.heading);
+      const lat = -relX * Math.sin(ego.heading) + relY * Math.cos(ego.heading);
+      if (fwd > 0 && Math.abs(lat) < (EGO_SPEC.width * 0.5 + act.radius / PPM + 0.55) * PPM) {
+        const relVx = ego.speed * Math.cos(ego.heading) - act.vx / PPM;
+        const relVy = ego.speed * Math.sin(ego.heading) - act.vy / PPM;
+        const closing = relVx * Math.cos(ego.heading) + relVy * Math.sin(ego.heading);
+        const gapM = Math.max(0.05, (fwd - EGO_SPEC.length * 0.5 * PPM - act.radius) / PPM);
+        if (closing > 0.25) {
+          const ttc = gapM / closing;
+          if (ttc < minTtc) minTtc = ttc;
+        }
+        if (gapM < (params.safetyMargin * 2.2) && (act.kind === 'cow' || act.kind === 'pedestrian' || act.kind === 'auto' || act.kind === 'car' || act.kind === 'scooter')) {
+          if (!immediateBlockActor || gapM < immediateBlockActor.gapM) {
+            immediateBlockActor = { actor: act, gapM };
+          }
+        }
+        if (gapM < 12 && (act.kind === 'cow' || act.kind === 'auto')) {
+          hornTriggerActor = act;
+        }
+      }
+    }
+
+    // Build nominal baseline path (straight toward preferred Goal corridor) to visualize deviations
+    const steps = 11;
+    const estSpeedMs = Math.max(3.2, Math.min(kmh2ms(params.maxSpeed), Math.max(ego.speed, 4.8)));
+    const baselinePts = [];
+    let baselineConflictPt = null;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const smooth = u * u * (3 - 2 * u);
+      const bx = lerp(ego.x, targetX, u);
+      const by = lerp(ego.y, preferredY, smooth);
+      baselinePts.push({ x: bx, y: by });
+      if (!baselineConflictPt && s > 0) {
+        const tSec = (u * lookM) / estSpeedMs;
+        for (const act of actors) {
+          if (act.kind === 'pothole') {
+            if (dist(bx, by, act.x, act.y) < act.radius + 14) { baselineConflictPt = { x: bx, y: by, kind: 'pothole' }; break; }
+            continue;
+          }
+          const pr = predMap.get(act.id);
+          const ax = pr ? lerp(act.x, pr.spine[Math.min(pr.spine.length - 1, Math.round(clamp(tSec / pr.horizonSec, 0, 1) * (pr.spine.length - 1)))].x, 0.75) : (act.x + act.vx * Math.min(tSec, 2.0));
+          const ay = pr ? lerp(act.y, pr.spine[Math.min(pr.spine.length - 1, Math.round(clamp(tSec / pr.horizonSec, 0, 1) * (pr.spine.length - 1)))].y, 0.75) : (act.y + act.vy * Math.min(tSec, 2.0));
+          if (dist(bx, by, ax, ay) < act.radius + EGO_SPEC.circleRadius * PPM + 10) {
+            baselineConflictPt = { x: bx, y: by, kind: act.kind };
+            break;
+          }
+        }
+      }
+    }
+
+    // Evaluate 17 smooth local trajectories using Potential Field + Prediction Fans
+    for (let i = 0; i < numCandidates; i++) {
+      const frac = (i / (numCandidates - 1)) * 2 - 1; // -1 .. +1
+      const endY = clamp(centerEnd + frac * halfSpan, endTop - 6, endBot + 6);
+      const pts = [];
+      let blocked = false;
+      let costObs = 0, costPot = 0, costSmooth = 0, costGoal = 0, costEdge = 0;
+      let minPathClearPx = 999;
+
+      for (let s = 1; s <= steps; s++) {
+        const u = s / steps;
+        const smooth = u * u * (3 - 2 * u);
+        const px = lerp(ego.x, targetX, u);
+        const py = lerp(ego.y, endY, smooth);
+        const prevPt = pts.length ? pts[pts.length - 1] : { x: ego.x, y: ego.y };
+        const hdg = Math.atan2(py - prevPt.y, px - prevPt.x);
+        const tSec = (u * lookM) / estSpeedMs;
+
+        pts.push({ x: px, y: py, h: hdg });
+
+        // Road-edge boundary repulsion (keep Ego on drivable asphalt)
+        const marginToEdge = road.roadMarginAt(px, py) - (EGO_SPEC.width * 0.5 * PPM);
+        if (marginToEdge < 0) {
+          costEdge += 140 + Math.abs(marginToEdge) * 6;
+          if (marginToEdge < -10) blocked = true;
+        } else if (marginToEdge < 18) {
+          costEdge += (18 - marginToEdge) * 0.7;
+        }
+
+        // 2-circle body potential field evaluation
+        const circF = { x: px + Math.cos(hdg) * 16, y: py + Math.sin(hdg) * 16, r: EGO_SPEC.circleRadius * PPM };
+        const circR = { x: px - Math.cos(hdg) * 16, y: py - Math.sin(hdg) * 16, r: EGO_SPEC.circleRadius * PPM };
+
+        for (const act of actors) {
+          // Sample predicted position from irregular uncertainty fan when available
+          const pr = predMap.get(act.id);
+          let ax = act.x, ay = act.y, fanPad = 0;
+          if (pr) {
+            const pFrac = clamp(tSec / pr.horizonSec, 0, 1);
+            const spIdx = Math.min(pr.spine.length - 1, Math.round(pFrac * (pr.spine.length - 1)));
+            const sp = pr.spine[spIdx];
+            const weight = act.kind === 'cow' ? 0.55 : act.kind === 'pedestrian' ? 0.72 : 0.82;
+            ax = lerp(act.x, sp.x, weight);
+            ay = lerp(act.y, sp.y, weight);
+            fanPad = (sp.halfW - act.radius) * 0.25; // soft repulsive padding from uncertainty fan
+          } else {
+            const predT = act.kind === 'cow' ? Math.min(tSec, 1.2) : Math.min(tSec, 2.2);
+            ax = act.x + act.vx * predT;
+            ay = act.y + act.vy * predT;
+          }
+
+          const dF = dist(circF.x, circF.y, ax, ay) - circF.r - act.radius;
+          const dR = dist(circR.x, circR.y, ax, ay) - circR.r - act.radius;
+          const clr = Math.min(dF, dR);
+
+          if (act.kind === 'pothole') {
+            // Medium repulsive cost: steer around when safe, slow down if forced near
+            if (clr < 20) {
+              const pen = ((20 - clr) / 20) * act.severity * 42 * params.potholeAversion;
+              costPot += pen;
+            }
+          } else {
+            // High repulsive cost for dynamic obstacles, predicted fans & pushcarts
+            if (clr < minPathClearPx) minPathClearPx = clr;
+            const kindWeight =
+              act.kind === 'cow' ? 1.48 :
+              act.kind === 'pedestrian' ? 1.40 :
+              act.kind === 'auto' ? 1.18 : 1.05;
+            const effMargin = (marginPx * kindWeight / (0.75 + 0.25 * assertFactor)) + fanPad;
+            if (clr < 2.5) {
+              blocked = true;
+              costObs += 235;
+            } else if (clr < effMargin) {
+              const normPen = (effMargin - clr) / effMargin;
+              costObs += normPen * normPen * 52 * kindWeight;
+            } else if (clr < effMargin + 22) {
+              costObs += ((effMargin + 22 - clr) / 22) * 6;
+            }
+          }
+        }
+      }
+
+      // Smoothness penalty (minimal lateral shift + steering change)
+      const latShiftM = Math.abs(endY - ego.y) / PPM;
+      costSmooth = latShiftM * (2.6 / assertFactor) + Math.abs(normAngle(pts[0].h - ego.heading)) * 18;
+
+      // Attractive Goal force pulling smoothly forward toward right Goal zone
+      const distGoalEnd = Math.abs(endY - preferredY) / PPM;
+      costGoal = distGoalEnd * 1.15;
+
+      const totalCost = costObs + costPot + costSmooth + costGoal + costEdge;
+      candidates.push({
+        pts, endY, frac, blocked,
+        costObs, costPot, costSmooth, costGoal, costEdge,
+        totalCost,
+        minPathClearM: minPathClearPx / PPM
+      });
+    }
+
+    // Choose lowest-cost collision-free candidate
+    const feasible = candidates.filter((c) => !c.blocked);
+    feasible.sort((a, b) => a.totalCost - b.totalCost);
+    candidates.sort((a, b) => a.totalCost - b.totalCost);
+    const best = feasible.length > 0 ? feasible[0] : candidates[0];
+    const allBlocked = feasible.length === 0;
+    const deviating = allBlocked || Boolean(baselineConflictPt) || Math.abs(best.endY - preferredY) > 18;
+
+    // Pure-pursuit steering angle toward lookahead point along best trajectory
+    const trackIdx = Math.min(best.pts.length - 1, Math.max(3, Math.floor(steps * 0.48)));
+    const lp = best.pts[trackIdx];
+    const alpha = normAngle(Math.atan2(lp.y - ego.y, lp.x - ego.x) - ego.heading);
+    const Ld = Math.max(4.5, dist(ego.x, ego.y, lp.x, lp.y) / PPM);
+    let targetSteer = Math.atan2(2 * EGO_SPEC.wheelbase * Math.sin(alpha), Ld);
+
+    // Goal arrival & curvature speed modulation
+    const distToGoalM = dist(ego.x, ego.y, goalX, goalY) / PPM;
+    let maxAllowedMs = kmh2ms(params.maxSpeed);
+    const steerFactor = 1 - clamp(Math.abs(targetSteer) / EGO_SPEC.maxSteerRad, 0, 1) * 0.45;
+    maxAllowedMs *= steerFactor;
+    if (best.costPot > 8) {
+      maxAllowedMs = Math.min(maxAllowedMs, kmh2ms(15));
+    }
+
+    // Closed-loop Safety Supervisor State Machine
+    let state = 'CRUISING';
+    let reason = 'Path clear — attractive Goal force pulling smoothly forward.';
+    let targetSpeedMs = maxAllowedMs;
+    let triggerHorn = false;
+    let pathBlocked = false;
+
+    const stopDistM = (ego.speed * ego.speed) / (2 * 4.5) + 0.8;
+    if (distToGoalM < road.goalRadius / PPM) {
+      state = 'GOAL_REACHED';
+      targetSpeedMs = 0;
+      reason = 'Autonomous mission completed inside green Goal zone.';
+    } else if (allBlocked || (immediateBlockActor && immediateBlockActor.gapM < Math.max(1.5, Math.min(stopDistM, params.safetyMargin * 1.45)))) {
+      state = 'EMERGENCY_STOP';
+      pathBlocked = true;
+      targetSpeedMs = 0;
+      reason = allBlocked
+        ? 'HOLDING: PATH BLOCKED — all forward corridors obstructed.'
+        : `HOLDING: PATH BLOCKED (${immediateBlockActor.gapM.toFixed(1)}m gap to ${immediateBlockActor.actor.label}).`;
+      if (params.hornEnabled && hornTriggerActor && ego.hornCooldown <= 0) {
+        triggerHorn = true;
+      }
+    } else if (minTtc < 2.4 || (immediateBlockActor && immediateBlockActor.gapM < params.safetyMargin * 2.4)) {
+      state = 'YIELDING';
+      targetSpeedMs = Math.min(targetSpeedMs, kmh2ms(8.5 * assertFactor));
+      reason = immediateBlockActor
+        ? `Yielding safely for ${immediateBlockActor.actor.label} (${immediateBlockActor.gapM.toFixed(1)}m).`
+        : `Low TTC (${minTtc.toFixed(1)}s) — slowing for predicted conflict.`;
+      if (params.hornEnabled && hornTriggerActor && hornTriggerActor.kind === 'cow' && ego.hornCooldown <= 0) {
+        triggerHorn = true;
+      }
+    } else if (deviating || best.costObs > 20 || best.costPot > 8) {
+      state = 'REPLANNING';
+      targetSpeedMs = Math.min(targetSpeedMs, kmh2ms(22 * Math.min(1.15, assertFactor)));
+      reason = baselineConflictPt
+        ? `Dynamic replan around ${baselineConflictPt.kind.toUpperCase()} / predicted path fan.`
+        : 'Adjusting local trajectory around unstructured road cost.';
+    } else if (distToGoalM < 8) {
+      targetSpeedMs = Math.min(targetSpeedMs, Math.max(1.6, distToGoalM * 0.9));
+      reason = 'Approaching green Goal zone — smooth deceleration.';
+    }
+
+    // Compute instant risk score 0..100
+    const clearRisk = clamp((3.2 - minObsClearM) / 3.0, 0, 1) * 58;
+    const ttcRisk = minTtc < 6 ? clamp((6 - minTtc) / 5.5, 0, 1) * 35 : 0;
+    const blockRisk = allBlocked ? 30 : 0;
+    const riskScore = Math.round(clamp(clearRisk + ttcRisk + blockRisk + (best.costPot > 10 ? 8 : 0), 4, 99));
+
+    return {
+      candidates,
+      best,
+      predictions,
+      baselinePts,
+      baselineConflictPt,
+      deviating,
+      pathBlocked,
+      targetSteer,
+      targetSpeedMs,
+      state,
+      reason,
+      riskScore,
+      minObsClearM: minObsClearM > 50 ? 9.9 : minObsClearM,
+      minTtc,
+      distToGoalM,
+      triggerHorn,
+      allBlocked
+    };
+  }
+
+  /* =========================================================================
+     SECTION 7: TELEMETRY, SCORING & HEADLESS 5-SCENARIO BENCHMARK ENGINE
+     ========================================================================= */
+  function createTelemetry() {
+    return {
+      elapsed: 0,
+      distTraveled: 0,
+      speedSum: 0,
+      speedSamples: 0,
+      maxSpeedKmh: 0,
+      minClearM: 99,
+      minTtc: 99,
+      collisions: 0,
+      nearMisses: 0,
+      potholeHits: 0,
+      hardBrakes: 0,
+      jerkSqSum: 0,
+      jerkSamples: 0,
+      hitCooldown: {},
+      nearMissSet: new Set(),
+      potholeHitSet: new Set(),
+      hardBrakeActive: false,
+      outcome: 'running',   // running | goal | collision | timeout
+      history: { speed: [], clear: [], steer: [] },
+      histTimer: 0
+    };
+  }
+
+  function updateTelemetry(tel, ego, plan, actors, dt) {
+    tel.elapsed += dt;
+    tel.distTraveled += ego.speed * dt;
+    const spdKmh = ms2kmh(ego.speed);
+    tel.speedSum += spdKmh;
+    tel.speedSamples++;
+    if (spdKmh > tel.maxSpeedKmh) tel.maxSpeedKmh = spdKmh;
+    if (plan.minObsClearM < tel.minClearM) tel.minClearM = plan.minObsClearM;
+    if (plan.minTtc < tel.minTtc) tel.minTtc = plan.minTtc;
+
+    // Jerk for comfort scoring
+    const jerk = (ego.accel - ego.prevAccel) / Math.max(dt, 0.001);
+    tel.jerkSqSum += jerk * jerk;
+    tel.jerkSamples++;
+
+    // Hard brake events
+    if (ego.accel < -4.2) {
+      if (!tel.hardBrakeActive) {
+        tel.hardBrakes++;
+        tel.hardBrakeActive = true;
+      }
+    } else if (ego.accel > -2.5) {
+      tel.hardBrakeActive = false;
+    }
+
+    // Check actual footprint collision & pothole hits
+    const egoCircles = getEgoFootprintCircles(ego.x, ego.y, ego.heading);
+    for (const act of actors) {
+      let minClrPx = 999;
+      for (const c of egoCircles) {
+        const d = dist(c.x, c.y, act.x, act.y) - c.r - act.radius;
+        if (d < minClrPx) minClrPx = d;
+      }
+      if (act.kind === 'pothole') {
+        if (minClrPx < -10 && !tel.potholeHitSet.has(act.id)) {
+          tel.potholeHits++;
+          tel.potholeHitSet.add(act.id);
+          ego.bounceVel = -3.8; // tactile suspension bounce!
+        }
+      } else if (act.solid) {
+        if (minClrPx < -4) {
+          if (!tel.hitCooldown[act.id] || tel.elapsed - tel.hitCooldown[act.id] > 1.2) {
+            tel.collisions++;
+            tel.hitCooldown[act.id] = tel.elapsed;
+          }
+        } else if (minClrPx < 0.65 * PPM && !tel.nearMissSet.has(act.id)) {
+          tel.nearMisses++;
+          tel.nearMissSet.add(act.id);
+        }
+      }
+    }
+
+    // Sparkline history (sampled ~5 Hz)
+    tel.histTimer += dt;
+    if (tel.histTimer >= 0.2) {
+      tel.histTimer = 0;
+      tel.history.speed.push(spdKmh);
+      tel.history.clear.push(clamp(plan.minObsClearM, 0, 8));
+      tel.history.steer.push(rad2deg(ego.steerAngle));
+      if (tel.history.speed.length > 70) tel.history.speed.shift();
+      if (tel.history.clear.length > 70) tel.history.clear.shift();
+      if (tel.history.steer.length > 70) tel.history.steer.shift();
+    }
+  }
+
+  function computeScores(tel) {
+    const avgSpd = tel.speedSamples ? tel.speedSum / tel.speedSamples : 0;
+    const rmsJerk = tel.jerkSamples ? Math.sqrt(tel.jerkSqSum / tel.jerkSamples) : 0;
+
+    let safety = 100 - tel.collisions * 42 - tel.nearMisses * 7;
+    if (tel.minClearM < 0.5) safety -= 10;
+    safety = Math.round(clamp(safety, 0, 100));
+
+    let comfort = 100 - tel.potholeHits * 11 - tel.hardBrakes * 6 - clamp(rmsJerk * 1.4, 0, 26);
+    comfort = Math.round(clamp(comfort, 0, 100));
+
+    const effBase = clamp((avgSpd / 24) * 86 + (tel.outcome === 'goal' ? 14 : 0), 10, 100);
+    const efficiency = Math.round(effBase - (tel.outcome === 'timeout' ? 35 : 0));
+
+    const overall = Math.round(clamp(safety * 0.5 + comfort * 0.28 + efficiency * 0.22, 0, 100));
+    const grade = overall >= 90 ? 'A+' : overall >= 82 ? 'A' : overall >= 72 ? 'B' : overall >= 60 ? 'C' : 'D';
+    return { safety, comfort, efficiency, overall, grade, avgSpd };
+  }
+
+  // Runs any scenario completely headless using the EXACT live engine!
+  function runHeadlessScenario(sceneId, scenarioId, params) {
+    const road = createSceneGeometry(sceneId);
+    const actors = buildScenarioActors(sceneId, scenarioId);
+    const ego = createEgo(road);
+    const tel = createTelemetry();
+    let t = 0;
+
+    while (t < MAX_SIM_TIME) {
+      updateActors(actors, ego, road, t, FIXED_DT);
+      const plan = computePlan(ego, actors, road, params, t);
+      if (plan.triggerHorn) { ego.hornWave = 1.0; ego.hornCooldown = 2.6; }
+      stepEgoBicycleModel(ego, plan.targetSpeedMs, plan.targetSteer, FIXED_DT);
+      updateTelemetry(tel, ego, plan, actors, FIXED_DT);
+      t += FIXED_DT;
+
+      if (plan.state === 'GOAL_REACHED') { tel.outcome = 'goal'; break; }
+      if (ego.x > WORLD_W - 20) { tel.outcome = 'goal'; break; }
+    }
+    if (tel.outcome === 'running') tel.outcome = 'timeout';
+
+    const scores = computeScores(tel);
+    const status = (tel.outcome === 'goal' && tel.collisions === 0) ? (scores.overall >= 72 ? 'PASS' : 'WARN') : 'FAIL';
+    return {
+      sceneId, scenarioId,
+      scenarioName: SCENARIOS.find(s => s.id === scenarioId).name,
+      status, outcome: tel.outcome,
+      score: scores.overall, grade: scores.grade,
+      safety: scores.safety, comfort: scores.comfort, efficiency: scores.efficiency,
+      collisions: tel.collisions, nearMisses: tel.nearMisses,
+      potholeHits: tel.potholeHits, hardBrakes: tel.hardBrakes,
+      minClearM: Number((tel.minClearM > 50 ? 0 : tel.minClearM).toFixed(2)),
+      avgSpeedKmh: Number(scores.avgSpd.toFixed(1)),
+      elapsedSec: Number(tel.elapsed.toFixed(1))
+    };
+  }
+
+  /* =========================================================================
+     SECTION 8: HIGH-DPI OFFSCREEN BACKGROUND & TOP-DOWN HUD RENDERER
+     ========================================================================= */
+  const Renderer = {
+    bgCanvas: document.createElement('canvas'),
+    bgKey: '',
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+
+    // Pre-render unstructured Indian road, dirt shoulders, cracks, stalls, trees
+    ensureBackground(road, props) {
+      const key = `${road.id}`;
+      if (this.bgKey === key) return;
+      this.bgKey = key;
+
+      const c = this.bgCanvas;
+      c.width = WORLD_W;
+      c.height = WORLD_H;
+      const ctx = c.getContext('2d');
+      const rng = mulberry32(road.seed);
+
+      // 1) Base dusty Indian roadside terrain (dark muted earth for HUD aesthetic)
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
+      bgGrad.addColorStop(0, '#181410');
+      bgGrad.addColorStop(0.28, '#261f18');
+      bgGrad.addColorStop(0.5, '#2b231a');
+      bgGrad.addColorStop(0.72, '#261f18');
+      bgGrad.addColorStop(1, '#181410');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Dirt/terracotta speckle grain & pebbles
+      for (let i = 0; i < 2400; i++) {
+        const px = rng() * WORLD_W;
+        const py = rng() * WORLD_H;
+        const r = 0.7 + rng() * 2.1;
+        ctx.fillStyle = rng() > 0.5 ? 'rgba(130, 99, 68, 0.14)' : 'rgba(18, 13, 9, 0.25)';
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2) Draw uneven dirt shoulder halo immediately outside asphalt
+      const buildRoadPath = (pad) => {
+        ctx.beginPath();
+        ctx.moveTo(0, road.topY(0) - pad);
+        for (let x = 0; x <= WORLD_W; x += 12) {
+          const jag = pad === 0 ? (rng() - 0.5) * 4.5 : (rng() - 0.5) * 8;
+          ctx.lineTo(x, road.topY(x) - pad + jag);
+        }
+        ctx.lineTo(WORLD_W, road.botY(WORLD_W) + pad);
+        for (let x = WORLD_W; x >= 0; x -= 12) {
+          const jag = pad === 0 ? (rng() - 0.5) * 4.5 : (rng() - 0.5) * 8;
+          ctx.lineTo(x, road.botY(x) + pad + jag);
+        }
+        ctx.closePath();
+      };
+
+      const drawBranch = (b, pad, fillStyle) => {
+        ctx.fillStyle = fillStyle;
+        ctx.beginPath();
+        if (b.side === 'bottom') {
+          const y0 = road.botY(b.cx) - 8;
+          ctx.moveTo(b.cx - b.halfW - b.flare - pad, y0);
+          ctx.quadraticCurveTo(b.cx - b.halfW - pad, y0 + 26, b.cx - b.halfW - pad, y0 + 68);
+          ctx.lineTo(b.cx - b.halfW - pad, WORLD_H);
+          ctx.lineTo(b.cx + b.halfW + pad, WORLD_H);
+          ctx.lineTo(b.cx + b.halfW + pad, y0 + 68);
+          ctx.quadraticCurveTo(b.cx + b.halfW + pad, y0 + 26, b.cx + b.halfW + b.flare + pad, y0);
+        } else {
+          const y0 = road.topY(b.cx) + 8;
+          ctx.moveTo(b.cx - b.halfW - b.flare - pad, y0);
+          ctx.quadraticCurveTo(b.cx - b.halfW - pad, y0 - 22, b.cx - b.halfW - pad, y0 - 54);
+          ctx.lineTo(b.cx - b.halfW - pad, 0);
+          ctx.lineTo(b.cx + b.halfW + pad, 0);
+          ctx.lineTo(b.cx + b.halfW + pad, y0 - 54);
+          ctx.quadraticCurveTo(b.cx + b.halfW + pad, y0 - 22, b.cx + b.halfW + b.flare + pad, y0);
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      // Dirt shoulder band
+      buildRoadPath(44);
+      ctx.fillStyle = '#3c2e22';
+      ctx.fill();
+      for (const b of road.sideBranches) drawBranch(b, 26, '#3c2e22');
+
+      // Cracked broken asphalt transition rim
+      buildRoadPath(7);
+      ctx.fillStyle = '#4c3e30';
+      ctx.fill();
+      for (const b of road.sideBranches) drawBranch(b, 6, '#4c3e30');
+
+      // 3) Main Unstructured Asphalt Surface (NO painted lane markings!)
+      ctx.save();
+      buildRoadPath(0);
+      ctx.clip();
+      ctx.fillStyle = '#1f252e';
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Subtle worn tire-rut bands (organic dark sheen instead of lanes)
+      const rutGrad = ctx.createLinearGradient(0, road.centerY - 110, 0, road.centerY + 110);
+      rutGrad.addColorStop(0, 'rgba(10,12,16,0.28)');
+      rutGrad.addColorStop(0.26, 'rgba(42,50,61,0.25)');
+      rutGrad.addColorStop(0.5, 'rgba(14,18,24,0.22)');
+      rutGrad.addColorStop(0.74, 'rgba(42,50,61,0.25)');
+      rutGrad.addColorStop(1, 'rgba(10,12,16,0.28)');
+      ctx.fillStyle = rutGrad;
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Subtle asphalt aggregate texture & patches
+      for (let i = 0; i < 4200; i++) {
+        const px = rng() * WORLD_W;
+        const py = rng() * WORLD_H;
+        const a = 0.06 + rng() * 0.14;
+        ctx.fillStyle = rng() > 0.45 ? `rgba(180,190,205,${a * 0.5})` : `rgba(6,8,12,${a})`;
+        ctx.fillRect(px, py, 1.5, 1.5);
+      }
+      // Subtle weathered tar patches
+      for (let i = 0; i < 16; i++) {
+        ctx.fillStyle = 'rgba(15, 19, 25, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(rng() * WORLD_W, road.centerY + (rng() - 0.5) * 140, 18 + rng() * 32, 10 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Fine dusty drift from shoulders onto asphalt edges
+      for (let x = 0; x < WORLD_W; x += 26) {
+        ctx.fillStyle = 'rgba(112, 86, 58, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(x + rng() * 12, road.topY(x) + 4, 18 + rng() * 14, 7 + rng() * 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(x + rng() * 12, road.botY(x) - 4, 18 + rng() * 14, 7 + rng() * 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Side branch asphalt (also NO lane markings)
+      for (const b of road.sideBranches) {
+        drawBranch(b, 0, '#1e242d');
+      }
+
+      // 4) Fine jagged cracks along road edges & scattered inside asphalt
+      ctx.strokeStyle = 'rgba(8, 10, 14, 0.65)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 28; i++) {
+        const isTop = rng() > 0.5;
+        let cx = 60 + rng() * (WORLD_W - 120);
+        let cy = isTop ? road.topY(cx) + rng() * 14 : road.botY(cx) - rng() * 14;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        const segs = 3 + Math.floor(rng() * 4);
+        for (let s = 0; s < segs; s++) {
+          cx += (rng() - 0.5) * 26;
+          cy += (isTop ? 1 : -1) * (4 + rng() * 12);
+          ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+      }
+
+      // 5) Roadside dirt pebbles & debris outside road
+      for (let i = 0; i < 260; i++) {
+        const px = rng() * WORLD_W;
+        const topE = road.topY(px), botE = road.botY(px);
+        const py = rng() > 0.5 ? (topE - 8 - rng() * 34) : (botE + 8 + rng() * 34);
+        if (!road.isInsideAsphalt(px, py)) {
+          ctx.fillStyle = rng() > 0.5 ? 'rgba(155,126,95,0.35)' : 'rgba(62,48,36,0.5)';
+          ctx.beginPath();
+          ctx.arc(px, py, 1.4 + rng() * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 6) Roadside Stalls & Multi-layered Trees
+      for (const p of props) {
+        if (p.type === 'stall') {
+          ctx.save();
+          ctx.translate(p.x + p.w * 0.5, p.y);
+          ctx.rotate(p.angle);
+          // Ground shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.42)';
+          ctx.fillRect(-p.w * 0.5 + 5, -p.h * 0.5 + 6, p.w, p.h);
+          // Wooden counter base
+          ctx.fillStyle = '#5c4028';
+          ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+          // Awning tarp / tin roof
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = 0.85;
+          ctx.fillRect(-p.w * 0.5 + 2, -p.h * 0.5 + 2, p.w - 4, p.h - 4);
+          if (p.stripe) {
+            ctx.fillStyle = 'rgba(255,255,255,0.18)';
+            for (let sx = -p.w * 0.5 + 4; sx < p.w * 0.5 - 4; sx += 12) {
+              ctx.fillRect(sx, -p.h * 0.5 + 2, 5, p.h - 4);
+            }
+          }
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-p.w * 0.5 + 2, -p.h * 0.5 + 2, p.w - 4, p.h - 4);
+          // Subtle stall label
+          ctx.fillStyle = 'rgba(255,255,255,0.72)';
+          ctx.font = 'bold 8px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(p.label, 0, 0);
+          ctx.restore();
+        } else if (p.type === 'tree') {
+          const trng = mulberry32(p.seed);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          // Soft canopy shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.34)';
+          ctx.beginPath();
+          ctx.arc(8, 8, p.radius * 0.95, 0, Math.PI * 2);
+          ctx.fill();
+          // Organic multi-lobed foliage
+          for (let l = 0; l < 6; l++) {
+            const ang = (l / 6) * Math.PI * 2 + trng() * 0.5;
+            const ox = Math.cos(ang) * p.radius * 0.34;
+            const oy = Math.sin(ang) * p.radius * 0.34;
+            ctx.fillStyle = l % 2 === 0 ? '#1e3a28' : '#254a32';
+            ctx.beginPath();
+            ctx.arc(ox, oy, p.radius * (0.52 + trng() * 0.2), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Sunlit crown highlights
+          ctx.fillStyle = 'rgba(74, 158, 98, 0.28)';
+          ctx.beginPath();
+          ctx.arc(-p.radius * 0.16, -p.radius * 0.18, p.radius * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    },
+
+    // Main frame render
+    renderFrame(canvas, state, simTime) {
+      const ctx = canvas.getContext('2d');
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Compute responsive letterbox transform keeping entire road visible
+      const scale = Math.min(cw / WORLD_W, ch / WORLD_H);
+      const offsetX = (cw - WORLD_W * scale) * 0.5;
+      const offsetY = (ch - WORLD_H * scale) * 0.5;
+      this.scale = scale;
+      this.offsetX = offsetX;
+      this.offsetY = offsetY;
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(scale, scale);
+
+      // Clip cleanly to world frame
+      ctx.beginPath();
+      ctx.rect(0, 0, WORLD_W, WORLD_H);
+      ctx.clip();
+
+      // 1) Cached procedural unstructured road background
+      this.ensureBackground(state.road, state.props);
+      ctx.drawImage(this.bgCanvas, 0, 0);
+
+      // 2) Start Zone (Left) & Green Goal Zone (Right)
+      this.drawZones(ctx, state.road, simTime);
+
+      // 3) Subtle Risk Costmap Heatmap overlay
+      if (state.layers.risk) {
+        this.drawRiskHeatmap(ctx, state.actors, state.road, state.ego);
+      }
+
+      // 4) Potholes (always drawn below moving vehicles)
+      for (const act of state.actors) {
+        if (act.kind === 'pothole') this.drawPothole(ctx, act);
+      }
+
+      // 5) Faint Ego tire tracks
+      this.drawEgoTrail(ctx, state.ego);
+
+      // 6) Camera Forward FOV Cone (~70°, ~220px translucent blue)
+      if (state.layers.camera) {
+        this.drawCameraFov(ctx, state.ego, state.weather);
+      }
+
+      // 6b) Radar Subtle 360° Velocity Sweep Ring
+      if (state.layers.radar) {
+        this.drawRadarRing(ctx, state.ego, state.weather, simTime);
+      }
+
+      // 7) 360° LiDAR Rays (56 translucent green rays + green/red hit points)
+      if (state.layers.lidar) {
+        this.drawLidar(ctx, state.ego, state.perception);
+      }
+
+      // 7b) Irregular-Trajectory Prediction Fans (2-4s orange/amber cones)
+      if (state.layers.predict && state.plan && state.plan.predictions) {
+        this.drawPredictionFans(ctx, state.plan.predictions);
+      }
+
+      // 8) Planned Candidate Rollouts, Red Dashed Baseline & Glowing Cyan Ribbon
+      if (state.layers.path && state.plan) {
+        this.drawPlannedPaths(ctx, state.plan);
+      }
+
+      // 9) Pushcarts, Vehicles, Auto-Rickshaws, Stray Cattle, Pedestrians
+      for (const act of state.actors) {
+        if (act.kind === 'cart') this.drawPushcart(ctx, act);
+        else if (act.kind === 'cow') this.drawCow(ctx, act, simTime);
+        else if (act.kind === 'auto') this.drawAuto(ctx, act);
+        else if (act.kind === 'car') this.drawCar(ctx, act);
+        else if (act.kind === 'scooter') this.drawScooter(ctx, act);
+        else if (act.kind === 'pedestrian') this.drawPedestrian(ctx, act, simTime);
+      }
+
+      // 10) Ego Vehicle (Sleek top-down AV with rotating front wheels & headlights)
+      this.drawEgo(ctx, state.ego, state.weather, simTime);
+
+      // 11) Sensor Fusion Kalman Lock-On Reticles
+      if (state.layers.fusion && state.perception) {
+        this.drawFusionReticles(ctx, state.perception, simTime);
+      }
+
+      // 11b) Camera Simulated YOLOv8 Bounding Boxes (inside ~70° cone)
+      if (state.layers.camera && state.perception) {
+        this.drawYoloBoxes(ctx, state.perception);
+      }
+
+      // 11c) Radar Bright Yellow Velocity Vector Arrows (moving agents in range)
+      if (state.layers.radar && state.perception) {
+        this.drawRadarVectors(ctx, state.perception);
+      }
+
+      // 12) Weather Atmosphere Tint (Dusty / Dusk)
+      const wPreset = WEATHER_PRESETS[state.weather];
+      if (wPreset.fogAlpha > 0) {
+        ctx.fillStyle = state.weather === 'dust'
+          ? `rgba(180, 125, 62, ${wPreset.fogAlpha})`
+          : `rgba(8, 15, 34, ${wPreset.fogAlpha})`;
+        ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+      }
+
+      // 13) Drop tool ghost preview
+      if (state.tool !== 'inspect' && state.pointerWorld) {
+        ctx.save();
+        ctx.translate(state.pointerWorld.x, state.pointerWorld.y);
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, state.tool === 'pothole' ? 20 : 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    },
+
+    drawZones(ctx, road, t) {
+      // START Zone (Left)
+      const sx = road.startX - 42, sy = road.startY - 64;
+      ctx.save();
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.09)';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, 84, 128, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.85)';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('START', road.startX, sy + 16);
+      ctx.restore();
+
+      // GOAL Zone (Right, glowing green)
+      const gx = road.goalX - 44, gy = road.goalY - 68;
+      const pulse = 0.72 + Math.sin(t * 3.5) * 0.25;
+      ctx.save();
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.14 * pulse})`;
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.82 * pulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = 'rgba(16, 185, 129, 0.45)';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.roundRect(gx, gy, 88, 136, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Animated subtle green chevrons pointing into Goal
+      ctx.strokeStyle = 'rgba(110, 231, 183, 0.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const cx = gx + 20 + ((t * 28 + i * 20) % 48);
+        ctx.beginPath();
+        ctx.moveTo(cx - 7, road.goalY - 14);
+        ctx.lineTo(cx + 3, road.goalY);
+        ctx.lineTo(cx - 7, road.goalY + 14);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#6ee7b7';
+      ctx.font = 'bold 11.5px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('GOAL', road.goalX, gy + 18);
+      ctx.restore();
+    },
+
+    drawRiskHeatmap(ctx, actors, road, ego) {
+      ctx.save();
+      for (const act of actors) {
+        const rad = act.kind === 'cow' ? 68 :
+                    act.kind === 'pedestrian' ? 58 :
+                    act.kind === 'pothole' ? 40 : 56;
+        const grad = ctx.createRadialGradient(act.x, act.y, 4, act.x, act.y, rad);
+        if (act.kind === 'pothole') {
+          grad.addColorStop(0, 'rgba(245, 158, 11, 0.34)');
+          grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        } else if (act.kind === 'cow' || act.kind === 'pedestrian') {
+          grad.addColorStop(0, 'rgba(244, 63, 94, 0.42)');
+          grad.addColorStop(0.5, 'rgba(244, 63, 94, 0.16)');
+          grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(251, 146, 60, 0.32)');
+          grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(act.x, act.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    drawPothole(ctx, h) {
+      const rng = mulberry32(h.seed * 31);
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.rotate(h.angle);
+
+      const drawBlob = (sx, sy) => {
+        ctx.beginPath();
+        const n = 9;
+        for (let i = 0; i <= n; i++) {
+          const ang = (i / n) * Math.PI * 2;
+          const jit = 0.78 + rng() * 0.34;
+          const px = Math.cos(ang) * h.rx * sx * jit;
+          const py = Math.sin(ang) * h.ry * sy * jit;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      };
+
+      // Cracked asphalt outer halo
+      drawBlob(1.16, 1.16);
+      ctx.fillStyle = 'rgba(72, 60, 48, 0.65)';
+      ctx.fill();
+
+      // Deep dark depression
+      drawBlob(0.95, 0.95);
+      ctx.fillStyle = '#0e1116';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Optional muddy rainwater puddle glint
+      if (h.puddle) {
+        drawBlob(0.62, 0.6);
+        ctx.fillStyle = 'rgba(56, 102, 128, 0.48)';
+        ctx.fill();
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(-h.rx * 0.2, -h.ry * 0.18, h.rx * 0.26, h.ry * 0.14, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    drawPushcart(ctx, c) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.angle);
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillRect(-c.w * 0.5 + 3, -c.h * 0.5 + 4, c.w, c.h);
+      // Wooden handles
+      ctx.strokeStyle = '#78502e';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(c.w * 0.5, -6); ctx.lineTo(c.w * 0.5 + 8, -6);
+      ctx.moveTo(c.w * 0.5, 6); ctx.lineTo(c.w * 0.5 + 8, 6);
+      ctx.stroke();
+      // Wooden frame
+      ctx.fillStyle = '#6f4827';
+      ctx.beginPath();
+      ctx.roundRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#3b2513';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Colorful produce baskets
+      const colors = c.produce === 'veg' ? ['#22c55e', '#16a34a', '#ef4444', '#facc15']
+                   : c.produce === 'fruit' ? ['#f97316', '#facc15', '#ef4444', '#84cc16']
+                   : ['#0ea5e9', '#cbd5e1', '#f59e0b', '#94a3b8'];
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = colors[i];
+        ctx.beginPath();
+        ctx.arc(-11 + i * 7.5, (i % 2 === 0 ? -3.5 : 3.5), 4.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    drawCow(ctx, b, t) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.angle);
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.beginPath();
+      ctx.ellipse(2, 3, 17, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Wagging tail
+      ctx.strokeStyle = b.fur;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-16, 0);
+      ctx.quadraticCurveTo(-22, Math.sin(t * 5 + b.phase) * 5, -24, Math.sin(t * 5 + b.phase) * 7);
+      ctx.stroke();
+      // Torso
+      ctx.fillStyle = b.fur;
+      ctx.beginPath();
+      ctx.ellipse(-1, 0, 15, 7.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (b.spots) {
+        ctx.fillStyle = '#4f3a2a';
+        ctx.beginPath();
+        ctx.ellipse(-5, -2, 5.5, 3.6, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(5, 2.5, 4.2, 2.8, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Head
+      const headSway = Math.sin(t * 1.8 + b.phase) * 0.14;
+      ctx.save();
+      ctx.translate(13, 0);
+      ctx.rotate(headSway);
+      ctx.fillStyle = b.fur;
+      ctx.beginPath();
+      ctx.ellipse(3, 0, 6.2, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Horns
+      ctx.strokeStyle = '#9ca3af';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(2, -4); ctx.lineTo(0, -8);
+      ctx.moveTo(2, 4); ctx.lineTo(0, 8);
+      ctx.stroke();
+      // Ears
+      ctx.fillStyle = '#b4a591';
+      ctx.beginPath();
+      ctx.ellipse(0.5, -5.5, 2.6, 1.4, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(0.5, 5.5, 2.6, 1.4, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+    },
+
+    drawAuto(ctx, a) {
+      // Classic Indian green-and-yellow Auto-Rickshaw (top-down)
+      ctx.save();
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.angle);
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.roundRect(-20, -9, 43, 22, 6);
+      ctx.fill();
+      // Lower green body
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.quadraticCurveTo(18, -11, 5, -11);
+      ctx.lineTo(-19, -11);
+      ctx.quadraticCurveTo(-22, -10, -22, 0);
+      ctx.quadraticCurveTo(-22, 10, -19, 11);
+      ctx.lineTo(5, 11);
+      ctx.quadraticCurveTo(18, 11, 22, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Yellow canopy roof
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.roundRect(-17, -9, 26, 18, 4);
+      ctx.fill();
+      // Roof seam
+      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-4, -9); ctx.lineTo(-4, 9);
+      ctx.stroke();
+      // Windshield
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(10, -7, 4.5, 14, 1.5);
+      ctx.fill();
+      // Single front headlight
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(20, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    },
+
+    drawCar(ctx, v) {
+      ctx.save();
+      ctx.translate(v.x, v.y);
+      ctx.rotate(v.angle);
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.roundRect(-31, -12, 66, 29, 7);
+      ctx.fill();
+      // Chassis
+      ctx.fillStyle = v.color;
+      ctx.beginPath();
+      ctx.roundRect(-33, -14.5, 66, 29, 7);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // Glass greenhouse
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.roundRect(-18, -11, 34, 22, 4);
+      ctx.fill();
+      // Roof panel
+      ctx.fillStyle = v.color;
+      ctx.beginPath();
+      ctx.roundRect(-11, -9.5, 19, 19, 3);
+      ctx.fill();
+      // Headlights & taillights
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(30.5, -11, 2.5, 5);
+      ctx.fillRect(30.5, 6, 2.5, 5);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-33, -11, 2, 5);
+      ctx.fillRect(-33, 6, 2, 5);
+      ctx.restore();
+    },
+
+    drawScooter(ctx, s) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle);
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(1, 2, 15, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Body
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.roundRect(-14, -4.5, 28, 9, 4);
+      ctx.fill();
+      // Handlebar
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(8, -8); ctx.lineTo(8, 8);
+      ctx.stroke();
+      // Rider shoulders & helmet
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(-2, 0, 6.5, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(-1, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    },
+
+    drawPedestrian(ctx, p, t) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      const stride = (Math.abs(p.vx) + Math.abs(p.vy)) > 4 ? Math.sin(p.phase) * 3.2 : 0;
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(2, 3, 7, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Subtle swinging feet
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(stride, -4.5, 3, 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(-stride, 4.5, 3, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Shoulders
+      ctx.fillStyle = p.shirt;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.2, 8.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Head
+      ctx.fillStyle = '#d4a373';
+      ctx.beginPath();
+      ctx.arc(0.8, 0, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1f1b18';
+      ctx.beginPath();
+      ctx.arc(0.2, 0, 3.4, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.fill();
+      ctx.restore();
+    },
+
+    drawEgoTrail(ctx, ego) {
+      if (ego.trail.length < 2) return;
+      ctx.save();
+      ctx.lineWidth = 3;
+      for (let i = 1; i < ego.trail.length; i++) {
+        const alpha = (i / ego.trail.length) * 0.16;
+        const a = ego.trail[i - 1], b = ego.trail[i];
+        const nx = -Math.sin(b.h) * 12, ny = Math.cos(b.h) * 12;
+        ctx.strokeStyle = `rgba(34, 211, 238, ${alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(a.x + nx, a.y + ny); ctx.lineTo(b.x + nx, b.y + ny);
+        ctx.moveTo(a.x - nx, a.y - ny); ctx.lineTo(b.x - nx, b.y - ny);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
+    drawEgo(ctx, ego, weather, simTime) {
+      ctx.save();
+      ctx.translate(ego.x, ego.y);
+      ctx.rotate(ego.heading);
+
+      // Gentle horn nudge visual ring wave
+      if (ego.hornWave > 0) {
+        const r = 42 + (1 - ego.hornWave) * 130;
+        ctx.save();
+        ctx.strokeStyle = `rgba(251, 191, 36, ${ego.hornWave * 0.7})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(30, 0, r, -0.55, 0.55);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Dynamic headlight beam cones
+      const beamAlpha = weather === 'dusk' ? 0.30 : (weather === 'dust' ? 0.19 : 0.11);
+      const beamLen = weather === 'dusk' ? 235 : 175;
+      for (const side of [-1, 1]) {
+        const lg = ctx.createLinearGradient(34, side * 10, 34 + beamLen, side * 10);
+        lg.addColorStop(0, `rgba(224, 242, 254, ${beamAlpha})`);
+        lg.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.moveTo(33, side * 8.5);
+        ctx.lineTo(34 + beamLen, side * 46 - 8);
+        ctx.lineTo(34 + beamLen, side * 46 + 24);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Suspension bounce scale micro-feedback when clipping pothole
+      const bounceScale = 1 + ego.bounce * 0.18;
+      ctx.scale(bounceScale, bounceScale);
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
+      ctx.beginPath();
+      ctx.roundRect(-34, -14, 72, 33, 9);
+      ctx.fill();
+
+      // Draw Tires — REAR wheels fixed, FRONT wheels ROTATE with steering angle!
+      const drawTire = (tx, ty, steer) => {
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.rotate(steer);
+        ctx.fillStyle = '#090c10';
+        ctx.beginPath();
+        ctx.roundRect(-7, -3.2, 14, 6.4, 2);
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        // Subtle cyan rim indicator on front wheels so rotation reads clearly
+        if (steer !== 0 || tx > 0) {
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.72)';
+          ctx.fillRect(-3.5, -0.7, 7, 1.4);
+        }
+        ctx.restore();
+      };
+      // Rear axle
+      drawTire(-20, -14.8, 0);
+      drawTire(-20, 14.8, 0);
+      // Front steerable axle (actual physics steerAngle!)
+      drawTire(21.5, -14.8, ego.steerAngle);
+      drawTire(21.5, 14.8, ego.steerAngle);
+
+      // Sleek Autonomous Sedan Body
+      const bodyGrad = ctx.createLinearGradient(-35, -15, 35, 15);
+      bodyGrad.addColorStop(0, '#cbd5e1');
+      bodyGrad.addColorStop(0.5, '#f1f5f9');
+      bodyGrad.addColorStop(1, '#dbeafe');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(35, -6);
+      ctx.quadraticCurveTo(36, 0, 35, 6);
+      ctx.quadraticCurveTo(33, 14, 21, 15);
+      ctx.lineTo(-27, 15);
+      ctx.quadraticCurveTo(-35, 14, -35, 7);
+      ctx.lineTo(-35, -7);
+      ctx.quadraticCurveTo(-35, -14, -27, -15);
+      ctx.lineTo(21, -15);
+      ctx.quadraticCurveTo(33, -14, 35, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Side mirrors
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(10, -17.5, 4, 3);
+      ctx.fillRect(10, 14.5, 4, 3);
+
+      // Dark panoramic windshield + glass roof
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-21, -11.5, 39, 23, 5);
+      ctx.fill();
+      // Subtle cyan cockpit highlight
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(-14, -9.8, 22, 19.6, 3.5);
+      ctx.fill();
+
+      // Autonomous Roof LiDAR Turret + spinning sweep arc
+      ctx.save();
+      ctx.translate(-2, 0);
+      ctx.fillStyle = '#0b1120';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.rotate(ego.lidarAngle);
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 5.2, -0.5, 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // LED Headlights
+      ctx.fillStyle = '#e0f2fe';
+      ctx.shadowColor = '#7dd3fc';
+      ctx.shadowBlur = 8;
+      ctx.fillRect(32, -12, 3, 5.5);
+      ctx.fillRect(32, 6.5, 3, 5.5);
+      ctx.shadowBlur = 0;
+
+      // Brake Lights
+      ctx.fillStyle = ego.braking ? '#ff2d55' : '#7f1d1d';
+      if (ego.braking) { ctx.shadowColor = '#f43f5e'; ctx.shadowBlur = 10; }
+      ctx.fillRect(-35.2, -11.5, 2.5, 6);
+      ctx.fillRect(-35.2, 5.5, 2.5, 6);
+      ctx.shadowBlur = 0;
+
+      // Blinking Turn Indicators
+      const blinkOn = Math.floor(simTime * 4) % 2 === 0;
+      if (blinkOn && ego.blinker !== 0) {
+        const ySide = ego.blinker < 0 ? -13.5 : 10.5;
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(28, ySide, 4, 3);
+        ctx.fillRect(-34, ySide, 4, 3);
+      }
+
+      ctx.restore();
+    },
+
+    // 1) Camera Forward FOV Cone (translucent blue, ~70° wide, ~220px range)
+    drawCameraFov(ctx, ego, weatherKey) {
+      const w = WEATHER_PRESETS[weatherKey] || WEATHER_PRESETS.clear;
+      const range = w.camRangePx;
+      const half = CAM_FOV_HALF_RAD; // 35° each side = 70° total
+      ctx.save();
+      ctx.translate(ego.x, ego.y);
+      ctx.rotate(ego.heading);
+      const grad = ctx.createRadialGradient(24, 0, 8, 24, 0, range);
+      grad.addColorStop(0, 'rgba(59, 130, 246, 0.24)');
+      grad.addColorStop(0.6, 'rgba(59, 130, 246, 0.13)');
+      grad.addColorStop(1, 'rgba(59, 130, 246, 0.03)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(24, 0);
+      ctx.arc(24, 0, range, -half, half);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Subtle FOV tag on outer rim
+      ctx.fillStyle = 'rgba(147, 197, 253, 0.72)';
+      ctx.font = 'bold 8px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`CAM 70° · ${Math.round(range)}px`, range * 0.78, -Math.tan(half) * range * 0.62 - 6);
+      ctx.restore();
+    },
+
+    // Subtle Radar Range Envelope
+    drawRadarRing(ctx, ego, weatherKey, simTime) {
+      const w = WEATHER_PRESETS[weatherKey] || WEATHER_PRESETS.clear;
+      const r = w.radarRangePx;
+      ctx.save();
+      ctx.translate(ego.x, ego.y);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.20)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Subtle rotating sweep pulse
+      const sweep = (simTime * 2.2) % (Math.PI * 2);
+      const sg = ctx.createRadialGradient(0, 0, 12, 0, 0, r);
+      sg.addColorStop(0, 'rgba(250, 204, 21, 0.05)');
+      sg.addColorStop(1, 'rgba(250, 204, 21, 0.0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, sweep - 0.25, sweep);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    },
+
+    // 2) LiDAR (56 thin translucent green rays + bright green/red hit-points)
+    drawLidar(ctx, ego, perception) {
+      if (!perception || !perception.rays.length) return;
+      ctx.save();
+      for (const r of perception.rays) {
+        const isHit = r.hitType !== 'none';
+        const isObs = isHit && r.hitType !== 'edge';
+        ctx.strokeStyle = isObs
+          ? 'rgba(34, 197, 94, 0.26)'
+          : isHit
+            ? 'rgba(74, 222, 128, 0.16)'
+            : 'rgba(34, 197, 94, 0.07)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(ego.x, ego.y);
+        ctx.lineTo(r.hx, r.hy);
+        ctx.stroke();
+
+        if (isHit) {
+          if (isObs) {
+            // Bright red obstacle point-cloud return
+            ctx.fillStyle = '#ff3b5c';
+            ctx.shadowColor = '#f43f5e';
+            ctx.shadowBlur = 5;
+            ctx.beginPath();
+            ctx.arc(r.hx, r.hy, 2.7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          } else {
+            // Bright green road-edge return
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath();
+            ctx.arc(r.hx, r.hy, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    },
+
+    // Irregular-Trajectory Prediction Fans (orange/amber 2-4s cones; wide for cow/ped, weaving for auto)
+    drawPredictionFans(ctx, predictions) {
+      ctx.save();
+      ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+      for (const p of predictions) {
+        if (p.leftEdge.length < 2) continue;
+        const fillCol =
+          p.kind === 'cow' ? 'rgba(251, 146, 60, 0.22)' :
+          p.kind === 'pedestrian' ? 'rgba(245, 158, 11, 0.22)' :
+          p.kind === 'auto' ? 'rgba(249, 115, 22, 0.20)' :
+          'rgba(251, 191, 36, 0.14)';
+        const strokeCol =
+          p.kind === 'cow' ? 'rgba(251, 146, 60, 0.62)' :
+          p.kind === 'pedestrian' ? 'rgba(251, 191, 36, 0.58)' :
+          p.kind === 'auto' ? 'rgba(249, 115, 22, 0.65)' :
+          'rgba(253, 224, 71, 0.42)';
+
+        // Closed tapered uncertainty polygon
+        ctx.beginPath();
+        ctx.moveTo(p.leftEdge[0].x, p.leftEdge[0].y);
+        for (let i = 1; i < p.leftEdge.length; i++) {
+          ctx.lineTo(p.leftEdge[i].x, p.leftEdge[i].y);
+        }
+        for (let i = p.rightEdge.length - 1; i >= 0; i--) {
+          ctx.lineTo(p.rightEdge[i].x, p.rightEdge[i].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = p.irregular ? 1.15 : 0.9;
+        ctx.setLineDash(p.kind === 'cow' || p.kind === 'pedestrian' ? [4, 4] : [6, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Center predicted spline (shows curving weave for auto-rickshaw clearly!)
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = p.kind === 'auto' ? 1.5 : 1.0;
+        ctx.beginPath();
+        for (let i = 0; i < p.spine.length; i++) {
+          const sp = p.spine[i];
+          if (i === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.stroke();
+
+        // Compact horizon tag at tip of prediction fan
+        const tip = p.spine[p.spine.length - 1];
+        if (tip && tip.x > 16 && tip.x < WORLD_W - 16 && tip.y > 16 && tip.y < WORLD_H - 16) {
+          ctx.fillStyle = 'rgba(253, 186, 116, 0.85)';
+          ctx.textAlign = 'center';
+          ctx.fillText(`+${p.horizonSec.toFixed(1)}s`, tip.x, tip.y - 4);
+        }
+      }
+      ctx.restore();
+    },
+
+    drawPlannedPaths(ctx, plan) {
+      ctx.save();
+      // 1) Faint candidate lattice rollouts
+      for (const c of plan.candidates) {
+        if (c === plan.best) continue;
+        ctx.strokeStyle = c.blocked ? 'rgba(244, 63, 94, 0.14)' : 'rgba(34, 211, 238, 0.11)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        for (let i = 0; i < c.pts.length; i++) {
+          const pt = c.pts[i];
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+      }
+
+      // 2) Faint dashed RED baseline/blocked path whenever Ego dynamically deviates around a hazard
+      if (plan.deviating && plan.baselinePts && plan.baselinePts.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.68)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        for (let i = 0; i < plan.baselinePts.length; i++) {
+          const pt = plan.baselinePts[i];
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Small X conflict marker where baseline collides with hazard
+        if (plan.baselineConflictPt) {
+          const cp = plan.baselineConflictPt;
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(cp.x - 5, cp.y - 5); ctx.lineTo(cp.x + 5, cp.y + 5);
+          ctx.moveTo(cp.x + 5, cp.y - 5); ctx.lineTo(cp.x - 5, cp.y + 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3) Ego Car's winning trajectory as a GLOWING CYAN curved ribbon (turns red during EMERGENCY STOP)
+      const best = plan.best;
+      if (best && best.pts.length > 0) {
+        const isStopped = plan.state === 'EMERGENCY_STOP';
+        const col = isStopped ? '#f43f5e' : '#22d3ee';
+        // Outer soft glowing ribbon halo
+        ctx.strokeStyle = isStopped ? 'rgba(244, 63, 94, 0.28)' : 'rgba(34, 211, 238, 0.28)';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < best.pts.length; i++) {
+          const pt = best.pts[i];
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+
+        // Crisp glowing cyan core ribbon
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 4.2;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        for (let i = 0; i < best.pts.length; i++) {
+          const pt = best.pts[i];
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Subtle white inner spine dots
+        ctx.fillStyle = isStopped ? '#fecdd3' : '#e0f2fe';
+        for (let i = 2; i < best.pts.length; i += 3) {
+          ctx.beginPath();
+          ctx.arc(best.pts[i].x, best.pts[i].y, 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    },
+
+    // 1b) Simulated YOLOv8 Bounding Boxes (crisp brackets + class & confidence tag)
+    drawYoloBoxes(ctx, perception) {
+      if (!perception.camDetections || !perception.camDetections.length) return;
+      ctx.save();
+      ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+      for (const d of perception.camDetections) {
+        const color = d.color || '#3b82f6';
+        const bw = Math.max(22, (d.kind === 'car' ? 68 : d.kind === 'auto' ? 48 : d.kind === 'cart' ? 44 : d.radius * 2 + 10));
+        const bh = Math.max(20, (d.kind === 'car' ? 34 : d.kind === 'auto' ? 28 : d.kind === 'cart' ? 28 : d.radius * 2 + 8));
+        const x0 = d.x - bw * 0.5, y0 = d.y - bh * 0.5;
+        const corner = 6;
+
+        // Crisp translucent fill + thin rect
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.08)';
+        ctx.fillRect(x0, y0, bw, bh);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash(d.kind === 'pothole' ? [3, 2] : []);
+        ctx.strokeRect(x0, y0, bw, bh);
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        // Bright YOLO corner brackets
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + corner); ctx.lineTo(x0, y0); ctx.lineTo(x0 + corner, y0);
+        ctx.moveTo(x0 + bw - corner, y0); ctx.lineTo(x0 + bw, y0); ctx.lineTo(x0 + bw, y0 + corner);
+        ctx.moveTo(x0, y0 + bh - corner); ctx.lineTo(x0, y0 + bh); ctx.lineTo(x0 + corner, y0 + bh);
+        ctx.moveTo(x0 + bw - corner, y0 + bh); ctx.lineTo(x0 + bw, y0 + bh); ctx.lineTo(x0 + bw, y0 + bh - corner);
+        ctx.stroke();
+
+        // Filled YOLOv8 label pill (e.g. "COW 94%")
+        const tag = `${d.yoloLabel} ${Math.round(d.conf * 100)}%`;
+        const tw = ctx.measureText(tag).width + 8;
+        const th = 12;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(x0, y0 - th - 1, tw, th, 2);
+        ctx.fill();
+        ctx.fillStyle = '#070b12';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, x0 + 4, y0 - th * 0.5 - 0.5);
+      }
+      ctx.restore();
+    },
+
+    // 3) Radar Bright Yellow Velocity Vector Arrows + speed in m/s
+    drawRadarVectors(ctx, perception) {
+      if (!perception.radarTracks || !perception.radarTracks.length) return;
+      ctx.save();
+      ctx.font = 'bold 8px JetBrains Mono, monospace';
+      for (const rt of perception.radarTracks) {
+        const len = clamp(rt.speedMs * 13, 18, 66);
+        const ex = rt.x + Math.cos(rt.heading) * len;
+        const ey = rt.y + Math.sin(rt.heading) * len;
+
+        // Bright yellow arrow shaft
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.4;
+        ctx.shadowColor = 'rgba(250, 204, 21, 0.65)';
+        ctx.shadowBlur = 6;
+        ctx.beginPath();
+        ctx.moveTo(rt.x, rt.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        // Crisp arrowhead
+        const headLen = 8;
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - headLen * Math.cos(rt.heading - 0.45), ey - headLen * Math.sin(rt.heading - 0.45));
+        ctx.lineTo(ex - headLen * Math.cos(rt.heading + 0.45), ey - headLen * Math.sin(rt.heading + 0.45));
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Speed pill label (m/s)
+        const tag = `${rt.speedMs.toFixed(1)} m/s`;
+        const tw = ctx.measureText(tag).width + 6;
+        const lx = ex + Math.cos(rt.heading) * 6;
+        const ly = ey + Math.sin(rt.heading) * 6 - 7;
+        ctx.fillStyle = 'rgba(9, 13, 22, 0.88)';
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.roundRect(lx - tw * 0.5, ly - 5.5, tw, 11, 2.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, lx, ly);
+      }
+      ctx.restore();
+    },
+
+    // 4) Sensor Fusion Kalman Lock-On Reticles (distinguishes multi vs single sensor)
+    drawFusionReticles(ctx, perception, simTime) {
+      if (!perception.tracks || !perception.tracks.length) return;
+      ctx.save();
+      for (const tr of perception.tracks) {
+        const ringR = Math.max(14, tr.radius + 9);
+        if (tr.isMulti) {
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.78)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(tr.x, tr.y, ringR, simTime * 1.4, simTime * 1.4 + Math.PI * 1.5);
+          ctx.stroke();
+          // Tight pulsing lock dot
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.arc(tr.x, tr.y, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 4]);
+          ctx.beginPath();
+          ctx.arc(tr.x, tr.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      ctx.restore();
+    }
+  };
+
+  /* =========================================================================
+     SECTION 9: SIMULATION CONTROLLER, HUD BINDING & SPARKLINE CHARTS
+     ========================================================================= */
+  const app = {
+    sceneId: 'market',
+    scenarioId: 'jaywalking',
+    weather: 'clear',
+    activeTab: 'perception',
+    tool: 'inspect',
+    playing: true,
+    simSpeed: 1,
+    simTime: 0,
+    accumulator: 0,
+    lastTs: 0,
+    fpsSmooth: 60,
+    uiTimer: 0,
+    params: { ...DEFAULT_PARAMS },
+    layers: { camera: true, lidar: true, radar: true, fusion: true, predict: true, path: true, risk: false },
+    fusionTracker: createFusionTracker(),
+    road: null,
+    props: [],
+    actors: [],
+    ego: null,
+    perception: null,
+    plan: null,
+    tel: null,
+    pointerWorld: null,
+    hoveredActor: null,
+    suiteResults: null,
+    canvas: null,
+
+    init() {
+      this.canvas = document.getElementById('simCanvas');
+      this.renderScenarioButtons();
+      this.renderLayerToggles();
+      this.loadScenario(this.sceneId, this.scenarioId);
+      this.bindEvents();
+      this.syncTopControls();
+      this.switchTab('perception');
+      this.setTool('inspect');
+      this.setWeather('clear');
+
+      this.lastTs = performance.now();
+      requestAnimationFrame((ts) => this.loop(ts));
+    },
+
+    loadScenario(sceneId, scenarioId) {
+      this.sceneId = sceneId;
+      this.scenarioId = scenarioId;
+      this.road = createSceneGeometry(sceneId);
+      this.props = generateEnvironmentProps(this.road);
+      this.actors = buildScenarioActors(sceneId, scenarioId);
+      this.ego = createEgo(this.road);
+      this.tel = createTelemetry();
+      this.fusionTracker = createFusionTracker();
+      this.simTime = 0;
+      this.accumulator = 0;
+      this.perception = runPerception(this.ego, this.actors, this.props, this.road, this.weather, this.layers, this.fusionTracker, FIXED_DT);
+      this.plan = computePlan(this.ego, this.actors, this.road, this.params, 0);
+      document.getElementById('statusBanner').classList.add('hidden');
+      this.syncTopControls();
+      this.updateHUD();
+    },
+
+    selectScene(sceneId) {
+      if (this.sceneId === sceneId) return;
+      this.suiteResults = null;
+      document.getElementById('suiteSummary').classList.add('hidden');
+      document.getElementById('suiteTableBody').innerHTML = '<tr><td colspan="6" class="text-center py-3 text-slate-500">Click "Run All 5" to evaluate current scene</td></tr>';
+      this.loadScenario(sceneId, this.scenarioId);
+    },
+
+    selectScenario(scenarioId) {
+      this.playing = true;
+      this.loadScenario(this.sceneId, scenarioId);
+    },
+
+    nextScenario() {
+      const idx = SCENARIOS.findIndex(s => s.id === this.scenarioId);
+      const next = SCENARIOS[(idx + 1) % SCENARIOS.length];
+      this.playing = true;
+      this.loadScenario(this.sceneId, next.id);
+    },
+
+    togglePlay() {
+      if (this.tel.outcome === 'goal') {
+        this.resetSim();
+        this.playing = true;
+      } else {
+        this.playing = !this.playing;
+      }
+      this.syncTopControls();
+    },
+
+    stepOnce() {
+      this.playing = false;
+      this.tick(FIXED_DT);
+      this.syncTopControls();
+      this.updateHUD();
+    },
+
+    resetSim() {
+      this.playing = true;
+      this.loadScenario(this.sceneId, this.scenarioId);
+    },
+
+    setSpeed(mult) {
+      this.simSpeed = mult;
+      this.syncTopControls();
+    },
+
+    setWeather(w) {
+      this.weather = w;
+      const preset = WEATHER_PRESETS[w];
+      document.getElementById('weatherRangeLabel').textContent = `Range: ${preset.lidarRange}m`;
+      document.querySelectorAll('.weather-btn').forEach(btn => {
+        const active = btn.dataset.weather === w;
+        btn.className = 'weather-btn py-1 rounded-md text-[10.5px] font-medium border transition ' + (
+          active ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-200' : 'bg-[#0a1220] border-slate-800 text-slate-400 hover:text-slate-200'
+        );
+      });
+    },
+
+    toggleLayer(key) {
+      this.layers[key] = !this.layers[key];
+      // Immediately recompute perception so Camera/LiDAR/Radar/Fusion toggles reflect instantly even when paused
+      if (['camera', 'lidar', 'radar', 'fusion'].includes(key) && this.ego) {
+        this.perception = runPerception(this.ego, this.actors, this.props, this.road, this.weather, this.layers, this.fusionTracker, FIXED_DT);
+        this.updateHUD();
+      }
+      this.renderLayerToggles();
+      this.syncLayerChips();
+    },
+
+    setTool(tool) {
+      this.tool = tool;
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const active = btn.dataset.tool === tool;
+        btn.className = 'tool-btn px-2 py-1 rounded text-[10px] font-mono transition ' + (
+          active ? 'bg-cyan-500 text-slate-950 font-bold' : 'text-slate-300 hover:bg-slate-800'
+        );
+      });
+      this.canvas.style.cursor = tool === 'inspect' ? 'crosshair' : 'copy';
+    },
+
+    switchTab(tab) {
+      this.activeTab = tab;
+      ['perception', 'planning', 'benchmark'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = 'tab-btn py-2.5 px-1 text-[10.5px] font-semibold border-b-2 transition text-center leading-tight ' + (
+          active ? 'border-cyan-400 text-cyan-300 bg-cyan-500/5' : 'border-transparent text-slate-400 hover:text-slate-200'
+        );
+      });
+      if (tab === 'benchmark') this.drawSparklines();
+    },
+
+    updateParam(key, raw) {
+      if (key === 'hornEnabled') {
+        this.params.hornEnabled = Boolean(raw);
+        return;
+      }
+      const val = parseFloat(raw);
+      this.params[key] = val;
+      if (key === 'maxSpeed') document.getElementById('paramMaxSpeedVal').textContent = `${val} km/h`;
+      if (key === 'safetyMargin') document.getElementById('paramSafetyVal').textContent = `${val.toFixed(2)} m`;
+      if (key === 'potholeAversion') document.getElementById('paramPotholeVal').textContent = `${val.toFixed(1)}x`;
+      if (key === 'lookahead') document.getElementById('paramLookVal').textContent = `${val.toFixed(1)} m`;
+      if (key === 'assertiveness') {
+        const lbl = val < 0.8 ? 'Cautious' : (val > 1.2 ? 'Assertive' : 'Balanced');
+        document.getElementById('paramAssertVal').textContent = lbl;
+      }
+    },
+
+    resetParams() {
+      this.params = { ...DEFAULT_PARAMS };
+      document.getElementById('paramMaxSpeed').value = this.params.maxSpeed;
+      document.getElementById('paramSafety').value = this.params.safetyMargin;
+      document.getElementById('paramPothole').value = this.params.potholeAversion;
+      document.getElementById('paramAssert').value = this.params.assertiveness;
+      document.getElementById('paramLook').value = this.params.lookahead;
+      document.getElementById('paramHorn').checked = this.params.hornEnabled;
+      Object.keys(DEFAULT_PARAMS).forEach(k => this.updateParam(k, DEFAULT_PARAMS[k]));
+    },
+
+    renderScenarioButtons() {
+      const container = document.getElementById('scenarioButtons');
+      container.innerHTML = SCENARIOS.map(s => `
+        <button data-scenario="${s.id}" onclick="app.selectScenario('${s.id}')"
+          class="scenario-btn px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition">
+          ${s.short}
+        </button>
+      `).join('');
+    },
+
+    renderLayerToggles() {
+      const sensorDefs = [
+        ['camera', 'Camera (YOLOv8)',        '70° FOV · 220px cone',   'bg-blue-500',    'border-blue-500/45 bg-blue-500/10 text-blue-200'],
+        ['lidar',  'LiDAR (360° Rangefinder)','56 rays · green/red pts','bg-emerald-500', 'border-emerald-500/45 bg-emerald-500/10 text-emerald-200'],
+        ['radar',  'Radar (Velocity Track)', 'Doppler arrows · m/s',    'bg-yellow-400',  'border-yellow-400/45 bg-yellow-400/10 text-yellow-200'],
+        ['fusion', 'Sensor Fusion (Kalman)', 'Multi-sensor CV tracker', 'bg-cyan-400',    'border-cyan-400/45 bg-cyan-500/10 text-cyan-200']
+      ];
+      let onCount = 0;
+      document.getElementById('sensorSwitchList').innerHTML = sensorDefs.map(([k, title, sub, dotCls, onBox]) => {
+        const on = Boolean(this.layers[k]);
+        if (on) onCount++;
+        return `<button onclick="app.toggleLayer('${k}')"
+          class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border transition text-left ${
+            on ? onBox : 'bg-[#09111e] border-slate-800/90 text-slate-400 hover:border-slate-700'
+          }">
+          <div class="min-w-0 pr-2">
+            <div class="text-[10.5px] font-semibold leading-tight truncate flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full ${on ? dotCls : 'bg-slate-600'} shrink-0"></span>
+              <span>${title}</span>
+            </div>
+            <div class="text-[9px] font-mono ${on ? 'opacity-75' : 'text-slate-500'} leading-tight mt-0.5 pl-3">${sub}</div>
+          </div>
+          <span class="shrink-0 relative inline-flex items-center w-9 h-5 rounded-full transition-colors ${on ? dotCls : 'bg-slate-700/80'}">
+            <span class="inline-block w-3.5 h-3.5 rounded-full bg-white shadow transform transition-transform ${on ? 'translate-x-4.5' : 'translate-x-0.5'}" style="transform: translateX(${on ? '19px' : '3px'})"></span>
+          </span>
+        </button>`;
+      }).join('');
+      const cntEl = document.getElementById('activeSensorCount');
+      if (cntEl) {
+        cntEl.textContent = `${onCount} / 4 ON`;
+        cntEl.className = `text-[9.5px] font-mono ${onCount >= 3 ? 'text-emerald-300' : onCount >= 1 ? 'text-amber-300' : 'text-rose-400'}`;
+      }
+
+      const defs = [
+        ['predict', 'Prediction Fans'],
+        ['path', 'Planned Ribbon'],
+        ['risk', 'Risk Costmap']
+      ];
+      document.getElementById('layerToggleGrid').innerHTML = defs.map(([k, label]) => `
+        <button onclick="app.toggleLayer('${k}')"
+          class="flex items-center justify-between px-2 py-1 rounded-lg border text-[10px] transition ${
+            this.layers[k]
+              ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
+              : 'bg-[#0a1220] border-slate-800 text-slate-400 hover:text-slate-200'
+          }">
+          <span class="truncate">${label}</span>
+          <span class="w-1.5 h-1.5 rounded-full ${this.layers[k] ? 'bg-cyan-400' : 'bg-slate-700'} ml-1.5 shrink-0"></span>
+        </button>
+      `).join('');
+      this.syncLayerChips();
+    },
+
+    syncLayerChips() {
+      const chipColor = {
+        camera:  'bg-blue-500/20 border-blue-400/65 text-blue-200',
+        lidar:   'bg-emerald-500/20 border-emerald-400/65 text-emerald-200',
+        radar:   'bg-yellow-400/20 border-yellow-400/65 text-yellow-200',
+        fusion:  'bg-cyan-500/20 border-cyan-400/65 text-cyan-200',
+        predict: 'bg-orange-500/20 border-orange-400/65 text-orange-200',
+        path:    'bg-cyan-500/20 border-cyan-400/55 text-cyan-200',
+        risk:    'bg-amber-500/20 border-amber-400/60 text-amber-200'
+      };
+      document.querySelectorAll('.layer-chip').forEach(btn => {
+        const key = btn.dataset.layer;
+        const active = this.layers[key];
+        btn.className = 'layer-chip px-2 py-1 rounded-md text-[10px] font-mono border transition backdrop-blur-md ' + (
+          active
+            ? (chipColor[key] || 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200')
+            : 'bg-[#09111e]/80 border-slate-700/70 text-slate-400 hover:text-slate-200'
+        );
+      });
+    },
+
+    syncTopControls() {
+      const s1 = document.getElementById('btnScene1');
+      const s2 = document.getElementById('btnScene2');
+      const onCls = 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-500/45 transition-all flex items-center gap-1.5';
+      const offCls = 'px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all flex items-center gap-1.5';
+      s1.className = this.sceneId === 'market' ? onCls : offCls;
+      s2.className = this.sceneId === 'tjunction' ? onCls : offCls;
+
+      document.querySelectorAll('.scenario-btn').forEach(btn => {
+        const active = btn.dataset.scenario === this.scenarioId;
+        btn.className = 'scenario-btn px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition ' + (
+          active
+            ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
+            : 'bg-[#080e19] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+        );
+      });
+
+      document.getElementById('playIcon').textContent = this.playing ? '⏸' : '▶';
+      document.getElementById('playLabel').textContent = this.playing ? 'Pause' : 'Play';
+
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        const active = parseFloat(btn.dataset.speed) === this.simSpeed;
+        btn.className = 'speed-btn px-2 py-0.5 rounded text-[10.5px] font-mono transition ' + (
+          active ? 'bg-cyan-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-slate-200'
+        );
+      });
+
+      document.getElementById('overlaySceneLabel').textContent = this.road ? this.road.shortName : '';
+    },
+
+    tick(dt) {
+      if (this.tel.outcome === 'goal') return;
+
+      updateActors(this.actors, this.ego, this.road, this.simTime, dt);
+      this.perception = runPerception(this.ego, this.actors, this.props, this.road, this.weather, this.layers, this.fusionTracker, dt);
+      this.plan = computePlan(this.ego, this.actors, this.road, this.params, this.simTime);
+
+      if (this.plan.triggerHorn) {
+        this.ego.hornWave = 1.0;
+        this.ego.hornCooldown = 2.5;
+      }
+
+      stepEgoBicycleModel(this.ego, this.plan.targetSpeedMs, this.plan.targetSteer, dt);
+      updateTelemetry(this.tel, this.ego, this.plan, this.actors, dt);
+      this.simTime += dt;
+
+      if (this.plan.state === 'GOAL_REACHED' || this.ego.x > WORLD_W - 22) {
+        this.tel.outcome = 'goal';
+        this.playing = false;
+        this.showGoalBanner();
+        this.syncTopControls();
+      }
+    },
+
+    showGoalBanner() {
+      const scores = computeScores(this.tel);
+      const banner = document.getElementById('statusBanner');
+      const ok = this.tel.collisions === 0;
+      banner.className = 'absolute top-14 left-1/2 -translate-x-1/2 z-20 bg-[#0a1322]/95 border rounded-xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 ' +
+        (ok ? 'border-emerald-400/60 glow-emerald' : 'border-rose-400/60');
+      document.getElementById('statusBannerIcon').textContent = ok ? '✓' : '!';
+      document.getElementById('statusBannerTitle').textContent = ok ? 'GOAL REACHED — SAFE' : 'GOAL REACHED — INCIDENTS';
+      document.getElementById('statusBannerSub').textContent =
+        `Score ${scores.overall}/100 (${scores.grade}) • ${this.tel.collisions} col • ${this.tel.potholeHits} potholes • ${this.tel.elapsed.toFixed(1)}s`;
+      banner.classList.remove('hidden');
+    },
+
+    loop(ts) {
+      const rawDt = Math.min((ts - this.lastTs) / 1000, 0.08);
+      this.lastTs = ts;
+      if (rawDt > 0) this.fpsSmooth = lerp(this.fpsSmooth, 1 / rawDt, 0.12);
+
+      if (this.playing) {
+        this.accumulator += rawDt * this.simSpeed;
+        let sub = 0;
+        while (this.accumulator >= FIXED_DT && sub < 5) {
+          this.tick(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+          sub++;
+        }
+      }
+
+      Renderer.renderFrame(this.canvas, this, this.simTime);
+
+      this.uiTimer += rawDt;
+      if (this.uiTimer >= 0.11) {
+        this.uiTimer = 0;
+        this.updateHUD();
+      }
+
+      requestAnimationFrame((t) => this.loop(t));
+    },
+
+    updateHUD() {
+      const ego = this.ego;
+      const plan = this.plan;
+      const perc = this.perception;
+      const tel = this.tel;
+      const spdKmh = ms2kmh(ego.speed);
+      const steerDeg = rad2deg(ego.steerAngle);
+
+      // Top bar
+      document.getElementById('hudSimTime').textContent = `${this.simTime.toFixed(1)}s`;
+      document.getElementById('hudFps').textContent = `${Math.round(this.fpsSmooth)}`;
+
+      const stateColors = {
+        CRUISING: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+        REPLANNING: 'border-cyan-400/55 bg-cyan-500/15 text-cyan-200',
+        YIELDING: 'border-amber-500/50 bg-amber-500/15 text-amber-300',
+        EMERGENCY_STOP: 'border-rose-500/80 bg-rose-600/25 text-rose-200',
+        GOAL_REACHED: 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+      };
+      const stCls = stateColors[plan.state] || stateColors.CRUISING;
+      const stLabel = plan.state.replace('_', ' ');
+      document.getElementById('hudStateBadge').className = `inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${stCls}`;
+      document.getElementById('hudStateText').textContent = stLabel;
+
+      // Prominent Red HUD Badge "HOLDING: PATH BLOCKED" during EMERGENCY STOP
+      const blkBadge = document.getElementById('blockedBadge');
+      if (plan.state === 'EMERGENCY_STOP' && this.tel.outcome !== 'goal') {
+        blkBadge.classList.remove('hidden');
+        document.getElementById('blockedBadgeSub').textContent = plan.reason;
+      } else {
+        blkBadge.classList.add('hidden');
+      }
+
+      // Progress overlay
+      const pct = Math.round(clamp((ego.x - this.road.startX) / (this.road.goalX - this.road.startX), 0, 1) * 100);
+      document.getElementById('overlayProgressPct').textContent = `${pct}%`;
+      document.getElementById('overlayProgressBar').style.width = `${pct}%`;
+      document.getElementById('overlayDistGoal').textContent = `${plan.distToGoalM.toFixed(1)}m`;
+      document.getElementById('overlayMinClear').textContent = `${plan.minObsClearM.toFixed(1)}m`;
+
+      // Instrument cluster
+      document.getElementById('clusterSpeed').textContent = `${Math.round(spdKmh)}`;
+      document.getElementById('clusterWheel').style.transform = `rotate(${(steerDeg * 2.6).toFixed(1)}deg)`;
+      document.getElementById('clusterSteerDeg').textContent = `${steerDeg >= 0 ? '+' : ''}${steerDeg.toFixed(1)}°`;
+      document.getElementById('clusterGear').textContent = tel.outcome === 'goal' ? 'P' : 'D';
+      const blinkOn = Math.floor(this.simTime * 4) % 2 === 0;
+      document.getElementById('blinkerL').className = (ego.blinker < 0 && blinkOn) ? 'text-amber-400' : 'text-slate-600';
+      document.getElementById('blinkerR').className = (ego.blinker > 0 && blinkOn) ? 'text-amber-400' : 'text-slate-600';
+      document.getElementById('clusterBrake').className = ego.braking ? 'px-1 rounded bg-rose-500/30 text-rose-300 border border-rose-500/40' : 'px-1 rounded bg-slate-800 text-slate-500';
+      document.getElementById('clusterHorn').className = ego.hornWave > 0.15 ? 'px-1 rounded bg-amber-500/30 text-amber-300 border border-amber-500/40' : 'px-1 rounded bg-slate-800 text-slate-500';
+
+      // Tab 1: Multi-Sensor Perception & Fused Objects Detected Table
+      if (this.activeTab === 'perception' && perc) {
+        document.getElementById('statLidarHits').textContent = perc.hitCount;
+        document.getElementById('statTrackedCount').textContent = perc.tracks.length;
+        document.getElementById('statOccludedCount').textContent = perc.occludedCount;
+        document.getElementById('statMeanConf').textContent = perc.tracks.length ? `${Math.round(perc.meanConf * 100)}%` : '--%';
+        document.getElementById('statFusionSummary').textContent = this.layers.fusion
+          ? `Kalman: ${perc.multiCount} fused`
+          : 'Kalman tracker OFF';
+        if (perc.nearestThreat) {
+          document.getElementById('statNearestThreat').textContent = `${perc.nearestThreat.clearM.toFixed(1)}m`;
+          document.getElementById('statNearestType').textContent = `${perc.nearestThreat.yoloLabel} • ${perc.nearestThreat.sensorsText}`;
+        } else {
+          document.getElementById('statNearestThreat').textContent = 'Clear';
+          document.getElementById('statNearestType').textContent = 'No threat in range';
+        }
+        document.getElementById('clsPed').textContent = perc.counts.pedestrian;
+        document.getElementById('clsCow').textContent = perc.counts.cow;
+        document.getElementById('clsAuto').textContent = perc.counts.auto;
+        document.getElementById('clsVeh').textContent = perc.counts.vehicle;
+        document.getElementById('clsCart').textContent = perc.counts.cart;
+        document.getElementById('clsPot').textContent = perc.counts.pothole;
+
+        const badgeCnt = document.getElementById('fusedBadgeCount');
+        if (badgeCnt) badgeCnt.textContent = `${perc.multiCount} Multi · ${perc.singleCount} Single`;
+
+        const tbody = document.getElementById('fusedTableBody');
+        if (perc.tracks.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="text-center py-3 text-slate-500">No objects detected by active sensors</td></tr>';
+        } else {
+          tbody.innerHTML = perc.tracks.map(tr => {
+            const clsCol =
+              tr.kind === 'cow' ? 'text-rose-300' :
+              tr.kind === 'pedestrian' ? 'text-violet-300' :
+              tr.kind === 'auto' ? 'text-amber-300' :
+              tr.kind === 'pothole' ? 'text-yellow-200' :
+              tr.kind === 'cart' ? 'text-orange-300' : 'text-sky-300';
+            const badgeCls = tr.isMulti
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'bg-slate-700/40 text-slate-300 border border-slate-600/50';
+            const modeTag = tr.isMulti ? 'FUSED' : '1-SNS';
+            const modeCol = tr.isMulti ? 'text-emerald-300' : 'text-amber-300/90';
+            const confPct = Math.round(tr.conf * 100);
+            const confCol = confPct >= 90 ? 'text-emerald-300' : confPct >= 78 ? 'text-cyan-300' : 'text-amber-300';
+            return `<tr class="border-b border-slate-800/70 hover:bg-slate-800/30">
+              <td class="py-1.5 pr-1 whitespace-nowrap">
+                <span class="${clsCol} font-bold">${tr.yoloLabel}</span>
+                <span class="block text-[8px] ${modeCol} leading-none mt-0.5">${modeTag} · ${tr.id}</span>
+              </td>
+              <td class="py-1.5 px-1 text-right text-slate-200 tabular">${tr.distM.toFixed(1)}</td>
+              <td class="py-1.5 px-1 text-right ${tr.speedMs >= 0.2 ? 'text-yellow-300' : 'text-slate-500'} tabular">${tr.speedMs.toFixed(1)}</td>
+              <td class="py-1.5 px-1 text-center">
+                <span class="inline-block px-1 py-0.5 rounded text-[8px] font-bold ${badgeCls}">${tr.sensorsText}</span>
+              </td>
+              <td class="py-1.5 pl-1 text-right ${confCol} font-bold tabular">${confPct}%</td>
+            </tr>`;
+          }).join('');
+        }
+      }
+
+      // Tab 2: Planning & Safety
+      if (this.activeTab === 'planning' && plan) {
+        const pill = document.getElementById('supStatePill');
+        pill.textContent = plan.state.replace('_', ' ');
+        pill.className = `px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${stCls}`;
+        document.getElementById('supReason').textContent = plan.reason;
+        const rk = plan.riskScore;
+        document.getElementById('supRiskScore').textContent = `${rk} / 100`;
+        document.getElementById('supRiskScore').className = `font-bold tabular ${rk > 65 ? 'text-rose-400' : rk > 35 ? 'text-amber-300' : 'text-emerald-300'}`;
+        const rb = document.getElementById('supRiskBar');
+        rb.style.width = `${rk}%`;
+        rb.className = `h-full rounded-full transition-all duration-150 ${rk > 65 ? 'bg-rose-500' : rk > 35 ? 'bg-amber-400' : 'bg-emerald-400'}`;
+
+        document.getElementById('planTtc').textContent = plan.minTtc > 9.9 ? '>9.9s' : `${plan.minTtc.toFixed(1)}s`;
+        document.getElementById('planTtc').className = `text-base font-bold font-mono tabular mt-0.5 ${plan.minTtc < 2 ? 'text-rose-400' : plan.minTtc < 4 ? 'text-amber-300' : 'text-emerald-300'}`;
+        document.getElementById('planClear').textContent = `${plan.minObsClearM.toFixed(2)} m`;
+        document.getElementById('planTargetSpd').textContent = Math.round(ms2kmh(plan.targetSpeedMs));
+        document.getElementById('planCurSpd').textContent = Math.round(spdKmh);
+        document.getElementById('planAccel').textContent = `${ego.accel >= 0 ? '+' : ''}${ego.accel.toFixed(1)}`;
+        document.getElementById('planSteer').textContent = `${steerDeg >= 0 ? '+' : ''}${steerDeg.toFixed(1)}°`;
+        document.getElementById('planYaw').textContent = `${rad2deg(ego.yawRate).toFixed(1)}`;
+
+        const b = plan.best;
+        document.getElementById('costObsVal').textContent = b.costObs.toFixed(1);
+        document.getElementById('costObsBar').style.width = `${clamp(b.costObs / 100 * 100, 0, 100)}%`;
+        document.getElementById('costPotVal').textContent = b.costPot.toFixed(1);
+        document.getElementById('costPotBar').style.width = `${clamp(b.costPot / 50 * 100, 0, 100)}%`;
+        document.getElementById('costSmoothVal').textContent = b.costSmooth.toFixed(1);
+        document.getElementById('costSmoothBar').style.width = `${clamp(b.costSmooth / 40 * 100, 0, 100)}%`;
+        document.getElementById('costGoalVal').textContent = b.costGoal.toFixed(1);
+        document.getElementById('costGoalBar').style.width = `${clamp(b.costGoal / 20 * 100, 0, 100)}%`;
+      }
+
+      // Tab 3: Benchmark Report
+      if (this.activeTab === 'benchmark') {
+        const sc = computeScores(tel);
+        document.getElementById('bmOverallScore').textContent = sc.overall;
+        document.getElementById('bmGrade').textContent = sc.grade;
+        document.getElementById('bmSafetyScore').textContent = sc.safety;
+        document.getElementById('bmComfortScore').textContent = sc.comfort;
+        document.getElementById('bmEffScore').textContent = sc.efficiency;
+        document.getElementById('bmRunStatus').textContent =
+          tel.outcome === 'goal' ? 'Mission complete • Goal reached' : 'Live run in progress...';
+
+        document.getElementById('bmCollisions').textContent = tel.collisions;
+        document.getElementById('bmCollisions').className = `font-bold tabular ${tel.collisions > 0 ? 'text-rose-400' : 'text-emerald-300'}`;
+        document.getElementById('bmNearMiss').textContent = tel.nearMisses;
+        document.getElementById('bmPotholes').textContent = tel.potholeHits;
+        document.getElementById('bmHardBrakes').textContent = tel.hardBrakes;
+        document.getElementById('bmAvgSpd').textContent = `${sc.avgSpd.toFixed(1)} km/h`;
+        document.getElementById('bmMaxSpd').textContent = `${tel.maxSpeedKmh.toFixed(1)} km/h`;
+        document.getElementById('bmMinClear').textContent = tel.minClearM > 50 ? '-- m' : `${tel.minClearM.toFixed(2)} m`;
+        document.getElementById('bmElapsed').textContent = `${tel.elapsed.toFixed(1)} s`;
+
+        document.getElementById('chartSpdNow').textContent = `${spdKmh.toFixed(0)} km/h`;
+        document.getElementById('chartClrNow').textContent = `${plan.minObsClearM.toFixed(1)} m`;
+        document.getElementById('chartStrNow').textContent = `${steerDeg.toFixed(1)}°`;
+        this.drawSparklines();
+      }
+    },
+
+    drawSparklines() {
+      const h = this.tel.history;
+      const drawOne = (id, data, minV, maxV, color, zeroLine = false) => {
+        const cv = document.getElementById(id);
+        if (!cv) return;
+        const ctx = cv.getContext('2d');
+        const w = cv.width, ht = cv.height;
+        ctx.clearRect(0, 0, w, ht);
+        if (zeroLine) {
+          const zy = ht - ((0 - minV) / (maxV - minV)) * ht;
+          ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(0, zy); ctx.lineTo(w, zy); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (data.length < 2) return;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i < data.length; i++) {
+          const x = (i / Math.max(1, data.length - 1)) * w;
+          const y = ht - clamp((data[i] - minV) / (maxV - minV), 0, 1) * (ht - 6) - 3;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+      drawOne('chartSpeed', h.speed, 0, 48, '#22d3ee', false);
+      drawOne('chartClear', h.clear, 0, 8, '#10b981', false);
+      drawOne('chartSteer', h.steer, -35, 35, '#a78bfa', true);
+    },
+
+    runBenchmarkSuite() {
+      const results = SCENARIOS.map(s => runHeadlessScenario(this.sceneId, s.id, this.params));
+      this.suiteResults = results;
+      const passed = results.filter(r => r.status === 'PASS').length;
+      const avgScore = Math.round(results.reduce((s, r) => s + r.score, 0) / results.length);
+      const totalCol = results.reduce((s, r) => s + r.collisions, 0);
+
+      const sumEl = document.getElementById('suiteSummary');
+      sumEl.textContent = `${this.road.shortName}: ${passed}/5 PASS • Avg ${avgScore}/100 • Total Col: ${totalCol}`;
+      sumEl.classList.remove('hidden');
+
+      document.getElementById('suiteTableBody').innerHTML = results.map(r => {
+        const badge = r.status === 'PASS' ? 'bg-emerald-500/20 text-emerald-300' :
+                      r.status === 'WARN' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300';
+        return `<tr class="border-b border-slate-800/70 hover:bg-slate-800/30 cursor-pointer" onclick="app.selectScenario('${r.scenarioId}')">
+          <td class="py-1.5 pr-1 text-slate-200 truncate max-w-[115px]">${r.scenarioName.split(' ')[0]} ${r.scenarioName.split(' ')[1] || ''}</td>
+          <td class="py-1.5 px-1 text-center"><span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${badge}">${r.status}</span></td>
+          <td class="py-1.5 px-1 text-right text-cyan-300 font-bold tabular">${r.score}</td>
+          <td class="py-1.5 px-1 text-right ${r.collisions ? 'text-rose-400 font-bold' : 'text-slate-300'} tabular">${r.collisions}</td>
+          <td class="py-1.5 px-1 text-right text-amber-300 tabular">${r.potholeHits}</td>
+          <td class="py-1.5 pl-1 text-right text-slate-400 tabular">${r.elapsedSec}s</td>
+        </tr>`;
+      }).join('');
+    },
+
+    exportReport(format) {
+      const payload = this.suiteResults || [runHeadlessScenario(this.sceneId, this.scenarioId, this.params)];
+      let blob, filename;
+      if (format === 'json') {
+        const doc = {
+          project: 'CH-13: BharatDrive',
+          timestamp: new Date().toISOString(),
+          scene: this.sceneId,
+          plannerParams: this.params,
+          results: payload
+        };
+        blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+        filename = `bharatdrive-${this.sceneId}-report.json`;
+      } else {
+        const cols = ['sceneId', 'scenarioName', 'status', 'score', 'grade', 'safety', 'comfort', 'efficiency', 'collisions', 'nearMisses', 'potholeHits', 'minClearM', 'avgSpeedKmh', 'elapsedSec'];
+        const lines = [cols.join(',')];
+        for (const r of payload) lines.push(cols.map(c => `"${r[c]}"`).join(','));
+        blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+        filename = `bharatdrive-${this.sceneId}-report.csv`;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    screenToWorld(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      const x = (clientX - rect.left - Renderer.offsetX) / Renderer.scale;
+      const y = (clientY - rect.top - Renderer.offsetY) / Renderer.scale;
+      if (x < 0 || x > WORLD_W || y < 0 || y > WORLD_H) return null;
+      return { x, y };
+    },
+
+    bindEvents() {
+      // Canvas hover inspect & click live hazard drop
+      this.canvas.addEventListener('pointermove', (e) => {
+        const pt = this.screenToWorld(e.clientX, e.clientY);
+        this.pointerWorld = pt;
+        const tip = document.getElementById('hoverTooltip');
+        if (!pt || this.tool !== 'inspect') {
+          tip.classList.add('hidden');
+          return;
+        }
+        let found = null;
+        for (const act of this.actors) {
+          if (dist(pt.x, pt.y, act.x, act.y) <= act.radius + 10) { found = act; break; }
+        }
+        if (found) {
+          const spd = (Math.hypot(found.vx, found.vy) / PPM * 3.6).toFixed(1);
+          const clr = Math.max(0, (dist(this.ego.x, this.ego.y, found.x, found.y) - found.radius) / PPM - EGO_SPEC.circleRadius).toFixed(2);
+          tip.innerHTML = `<div class="text-cyan-300 font-bold">${found.id} • ${found.label}</div>
+            <div>Speed: <span class="text-white">${spd} km/h</span></div>
+            <div>Clearance: <span class="text-emerald-300">${clr} m</span></div>`;
+          const rect = document.getElementById('canvasContainer').getBoundingClientRect();
+          tip.style.left = `${clamp(e.clientX - rect.left + 14, 8, rect.width - 160)}px`;
+          tip.style.top = `${clamp(e.clientY - rect.top - 12, 8, rect.height - 70)}px`;
+          tip.classList.remove('hidden');
+        } else {
+          tip.classList.add('hidden');
+        }
+      });
+
+      this.canvas.addEventListener('pointerleave', () => {
+        this.pointerWorld = null;
+        document.getElementById('hoverTooltip').classList.add('hidden');
+      });
+
+      this.canvas.addEventListener('click', (e) => {
+        if (this.tool === 'inspect') return;
+        const pt = this.screenToWorld(e.clientX, e.clientY);
+        if (!pt || !this.road.isInsideAsphalt(pt.x, pt.y)) return;
+        if (this.tool === 'pedestrian') {
+          const crossDir = pt.y > this.road.centerY ? -1 : 1;
+          this.actors.push(makePedestrian(pt.x, pt.y, {
+            crossDir, started: true, speed: 1.4,
+            targetY: crossDir < 0 ? this.road.topY(pt.x) - 6 : this.road.botY(pt.x) + 6
+          }));
+        } else if (this.tool === 'cow') {
+          this.actors.push(makeCow(pt.x, pt.y, {
+            behavior: 'block_then_yield',
+            retreatY: pt.y < this.road.centerY ? this.road.topY(pt.x) + 26 : this.road.botY(pt.x) - 26,
+            maxWait: 2.4
+          }));
+        } else if (this.tool === 'pothole') {
+          this.actors.push(makePothole(pt.x, pt.y, 20, 15, 0.95, Math.random() > 0.4, Math.floor(Math.random() * 999)));
+        }
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        if (e.code === 'Space') { e.preventDefault(); this.togglePlay(); }
+        else if (e.key === 'r' || e.key === 'R') this.resetSim();
+        else if (e.key === 's' || e.key === 'S') this.stepOnce();
+        else if (['1', '2', '3', '4', '5'].includes(e.key)) {
+          const idx = parseInt(e.key, 10) - 1;
+          if (SCENARIOS[idx]) this.selectScenario(SCENARIOS[idx].id);
+        }
+      });
+    }
+  };
+
+  // Boot BharatDrive once DOM is ready
+  window.addEventListener('DOMContentLoaded', () => app.init());
+  </script>
+</body>
+</html>
